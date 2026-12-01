@@ -2,7 +2,6 @@ import { AppSelect } from '../ui/AppSelect';
 import { layoutViewport } from '../../lib/layoutViewport';
 import { useAdminAuth } from '../../context/AdminAuthContext';
 import { useTranslation } from '../../context/LanguageContext';
-import { getRoleLabel } from '../../lib/uiTranslations';
 import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { createPortal } from 'react-dom';
 import {
@@ -17,7 +16,6 @@ import {
   X,
   UserRound,
   UserPlus,
-  Search,
   Layers,
   AlignLeft,
   MapPin,
@@ -81,9 +79,6 @@ export const TaskCard: React.FC<TaskCardProps> = React.memo(({
   showStatus,
   canProgress: canProgressProp,
   showScheduledDate = true,
-  isExpanded: controlledExpanded,
-  onToggleExpand,
-  onToggleExpandId,
   onTaskUpdated,
   onEditTask,
   staffList,
@@ -113,8 +108,6 @@ export const TaskCard: React.FC<TaskCardProps> = React.memo(({
   const [addingSubtask, setAddingSubtask] = useState(false);
   const [isAddingSubtask, setIsAddingSubtask] = useState(false);
   const [detailOpen, setDetailOpen] = useState(false);
-  const [internalExpanded, setInternalExpanded] = useState(false);
-  const isExpanded = controlledExpanded !== undefined ? controlledExpanded : internalExpanded;
 
   useEffect(() => {
     if (!detailOpen) return;
@@ -124,16 +117,6 @@ export const TaskCard: React.FC<TaskCardProps> = React.memo(({
     document.addEventListener('keydown', onKeyDown);
     return () => document.removeEventListener('keydown', onKeyDown);
   }, [detailOpen]);
-
-  const toggleExpand = () => {
-    if (onToggleExpandId) {
-      onToggleExpandId(task.id);
-    } else if (onToggleExpand) {
-      onToggleExpand();
-    } else {
-      setInternalExpanded((prev) => !prev);
-    }
-  };
 
   const [updatingStatus, setUpdatingStatus] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
@@ -254,7 +237,6 @@ export const TaskCard: React.FC<TaskCardProps> = React.memo(({
   const completedSubtasks = subtasks.filter((s) => s.completada).length;
   const totalSubtasks = subtasks.length;
   const hasSubtasks = totalSubtasks > 0;
-  const hasExpandableContent = true;
   const progressPercent =
     totalSubtasks > 0 ? Math.round((completedSubtasks / totalSubtasks) * 100) : 0;
 

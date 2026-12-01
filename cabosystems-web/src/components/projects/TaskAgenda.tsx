@@ -116,18 +116,7 @@ export function TaskAgenda({ tasks, projectLabels, fullTaskProjectIds, expandedT
           </header>
           <div className={view === 'day' ? 'agenda-day-cards' : 'agenda-week-cards'}>
             {dayTasks.length
-              ? dayTasks.map((task) =>
-                  view === 'week' ? (
-                    <CalendarTaskPreview
-                      key={task.id}
-                      task={task}
-                      projectLabel={task.proyecto_id ? projectLabels[task.proyecto_id] : undefined}
-                      onViewDetails={() => onEditTask(task)}
-                    />
-                  ) : (
-                    renderCard(task)
-                  )
-                )
+              ? dayTasks.map((task) => renderCard(task))
               : <div className="workspace-empty"><CalendarDays size={22} aria-hidden="true" /><p>{t('No hay tareas programadas para este día.')}</p></div>}
           </div>
         </section>;

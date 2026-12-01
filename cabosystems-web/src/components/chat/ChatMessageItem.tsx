@@ -17,7 +17,6 @@ import {
   CheckCheck,
   Maximize2,
   Download,
-  MapPin,
   Check,
   CheckCircle2,
   X,
@@ -252,26 +251,6 @@ export const ChatMessageItem: React.FC<ChatMessageItemProps> = ({
                 window.open(message.media_url!, '_blank', 'noopener,noreferrer');
               }
             };
-            const mapMatch = message.tipo === 'texto' ? (message.contenido || '').match(/https?:\/\/maps\.google\.com\/\?q=(-?\d+(?:\.\d+)?),(-?\d+(?:\.\d+)?)/) : null;
-  const POLL_EMOJIS = ['1️⃣', '2️⃣', '3️⃣', '4️⃣'];
-  const pollMatch = !mapMatch && message.tipo === 'texto'
-    ? (message.contenido || '').match(/^📊\s*(?:Poll|Encuesta):\s*(.+)\n([\s\S]+)$/)
-    : null;
-  const pollOptions = pollMatch
-    ? pollMatch[2].split('\n').map((l) => l.replace(/^[•\-*]\s*/, '').trim()).filter(Boolean).slice(0, 4)
-    : [];
-  const isPollCard = Boolean(pollMatch && pollOptions.length >= 2);
-  const pollVotes = isPollCard
-    ? pollOptions.map((_, idx) => {
-        const key = POLL_EMOJIS[idx];
-        const info = reactionCounts[key];
-        return { count: info?.count || 0, hasMe: Boolean(info?.hasMe), emoji: key };
-      })
-    : [];
-  const totalPollVotes = pollVotes.reduce((sum, v) => sum + v.count, 0);
-  const visibleReactionEntries = Object.entries(reactionCounts).filter(
-    ([emoji]) => !isPollCard || !POLL_EMOJIS.includes(emoji)
-  );
 
   return (
               <div className={`relative ${!message.reply && tailClass ? "chat-tail-incoming" : ""} flex flex-col gap-2 rounded-xl border border-slate-200 bg-white p-3 text-[#343e48] shadow-2xs max-w-sm`}>
