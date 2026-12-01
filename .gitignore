@@ -36,6 +36,14 @@ Thumbs.db
 web-build/
 *.tsbuildinfo
 BitChord/
+bitchord/
+*bitchord*
+*BitChord*
+REPORTE_SEMANA*.md
+docs/reporte_semanal_*.md
+*reporte_semanal*
+sleek-*
+skills-lock.json
 output/
 outputs/
 dogfood-output/

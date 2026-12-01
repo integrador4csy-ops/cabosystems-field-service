@@ -52,13 +52,50 @@ export function buildTaskProgressScope(
 
 /** Mirror private.task_progress_allowed: direct assignees, admin/supervisor roles, and villa-wide members may update task progress. */
 export function canProgressTask(
-  task: { proyecto_id: string; asignado_a: string | null },
+  task: { proyecto_id: string | null; asignado_a: string | null },
   scope: TaskProgressScope,
 ): boolean {
   if (!scope.userId || scope.active === false) return false;
   if (scope.role === 'admin' || scope.role === 'supervisor_instalacion') return true;
   if (task.asignado_a === scope.userId) return true;
+  if (!task.proyecto_id) return false;
   const allowed = scope.fullTaskProjectIds;
   if (!allowed) return false;
   return Array.isArray(allowed) ? allowed.includes(task.proyecto_id) : (allowed as ReadonlySet<string>).has(task.proyecto_id);
+}
+
+export interface TaskRoleProfile {
+  rol?: string | null;
+  activo?: boolean | null;
+}
+
+/** Admins and installation supervisors retain full create, edit, and delete task capabilities. */
+export function isTaskManagerRole(profile?: TaskRoleProfile | null): boolean {
+  return Boolean(profile && profile.activo !== false && (profile.rol === 'admin' || profile.rol === 'supervisor_instalacion'));
+}
+
+/** Active users with the 'integrador' role may create tasks in Tasks and edit only their own created tasks. */
+export function isActiveIntegrator(profile?: TaskRoleProfile | null): boolean {
+  return Boolean(profile && profile.activo !== false && profile.rol === 'integrador');
+}
+
+/** Determines whether the user may create new tasks in the general Tasks workspace. */
+export function canCreateTaskInTasks(profile?: TaskRoleProfile | null): boolean {
+  return isTaskManagerRole(profile) || isActiveIntegrator(profile);
+}
+
+/** Determines whether the user may edit task metadata/subtasks (full editors, or integrator creator). */
+export function canEditTask(
+  task: { created_by?: string | null },
+  userId?: string | null,
+  profile?: TaskRoleProfile | null,
+): boolean {
+  if (!userId || !profile || profile.activo === false) return false;
+  if (isTaskManagerRole(profile)) return true;
+  return profile.rol === 'integrador' && Boolean(task.created_by && task.created_by === userId);
+}
+
+/** Determines whether the user may delete tasks (only admins and installation supervisors; never integrators). */
+export function canDeleteTask(profile?: TaskRoleProfile | null): boolean {
+  return isTaskManagerRole(profile);
 }

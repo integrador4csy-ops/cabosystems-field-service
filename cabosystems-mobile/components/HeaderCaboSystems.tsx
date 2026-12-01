@@ -1,8 +1,8 @@
 import { useTranslation as useInterfaceTranslation } from '@/lib/i18n';
-import React, { useMemo, useState } from 'react';
-import { View, Text, StyleSheet, Pressable, Modal, ScrollView, useWindowDimensions, Image, Platform } from 'react-native';
+import React, { useEffect, useMemo, useState } from 'react';
+import { View, Text, StyleSheet, Pressable, Modal, ScrollView, TextInput, useWindowDimensions, Image, Platform, KeyboardAvoidingView } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
-import { MapPin, X, ChevronDown, Check } from 'lucide-react-native';
+import { MapPin, X, ChevronDown, Check, Search } from 'lucide-react-native';
 import { Colors, Spacing, BorderRadius, Shadow } from '@/constants/Theme';
 import { useProjects } from '@/lib/projects';
 import type { Project } from '@/types/database';
@@ -73,19 +73,36 @@ export const HeaderCaboSystems = React.memo(function HeaderCaboSystems({
   const onSelectProject = propOnSelectProject ?? context.setSelectedProject;
 
   const [visible, setVisible] = useState(false);
+  const [villaQuery, setVillaQuery] = useState('');
   const { width } = useWindowDimensions();
   const isTablet = width >= 768;
 
+  useEffect(() => {
+    if (!visible) setVillaQuery('');
+  }, [visible]);
+
   const grouped = useMemo(() => {
     if (!visible) return [];
+    const normalizedQuery = villaQuery
+      .trim()
+      .toLowerCase()
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '');
     const map = new Map<string, Project[]>();
     for (const project of projects) {
+      if (normalizedQuery) {
+        const hay = `${project.desarrollo || ''} ${project.villa || ''} ${project.unidad || ''}`
+          .toLowerCase()
+          .normalize('NFD')
+          .replace(/[\u0300-\u036f]/g, '');
+        if (!hay.includes(normalizedQuery)) continue;
+      }
       const key = project.desarrollo;
       if (!map.has(key)) map.set(key, []);
       map.get(key)!.push(project);
     }
     return Array.from(map.entries());
-  }, [projects, visible]);
+  }, [projects, visible, villaQuery]);
 
   const selected = allProjectsSelected ? undefined : projects.find((p) => p.id === selectedProjectId) ?? projects[0];
   const displayCode = allProjectsSelected ? tr("Todas las villas") : selected?.villa || selected?.unidad || tr("Sin villa");
@@ -143,7 +160,7 @@ export const HeaderCaboSystems = React.memo(function HeaderCaboSystems({
         </View>
       </View>
 
-      {/* Bottom Sheet Material 3 Nativo */}
+      {/* Google-style Bottom Sheet for Villa Selection */}
       {showProjectSelector && visible && (
         <Modal
           visible={visible}
@@ -151,13 +168,17 @@ export const HeaderCaboSystems = React.memo(function HeaderCaboSystems({
           animationType="slide"
           onRequestClose={() => setVisible(false)}
         >
-          <Pressable style={styles.modalBackdrop} onPress={() => setVisible(false)}>
-            <Pressable style={styles.modalContent} onPress={(e) => e.stopPropagation()}>
+          <KeyboardAvoidingView
+            style={styles.modalBackdrop}
+            behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+          >
+            <Pressable style={StyleSheet.absoluteFill} onPress={() => setVisible(false)} />
+            <View style={styles.modalContent} accessibilityViewIsModal>
               <View style={styles.sheetHandleContainer}>
                 <View style={styles.sheetHandle} />
               </View>
               <View style={styles.modalHeader}>
-                <View>
+                <View style={{ flex: 1 }}>
                   <Text style={styles.modalTitle}>{tr("Ubicación Activa")}</Text>
                   <Text style={styles.modalSubtitle}>{tr("Selecciona el desarrollo o villa a operar")}</Text>
                 </View>
@@ -166,26 +187,51 @@ export const HeaderCaboSystems = React.memo(function HeaderCaboSystems({
                   style={({ pressed }) => [styles.modalClose, pressed && { opacity: 0.7 }]}
                   hitSlop={10}
                 >
-                  <X color={Colors.textSecondary} size={18} />
+                  <X color="#475569" size={18} />
                 </Pressable>
               </View>
 
-              <ScrollView showsVerticalScrollIndicator={false} style={styles.modalList}>
-                {onSelectAllProjects ? <Pressable
+              <View style={styles.modalSearchWrap}>
+                <View style={styles.modalSearchBox}>
+                  <Search size={16} color="#64748B" />
+                  <TextInput
+                    value={villaQuery}
+                    onChangeText={setVillaQuery}
+                    placeholder={tr('Buscar villa o desarrollo...')}
+                    placeholderTextColor="#94A3B8"
+                    style={styles.modalSearchInput}
+                    returnKeyType="search"
+                    autoCorrect={false}
+                  />
+                  {villaQuery.length > 0 ? (
+                    <Pressable onPress={() => setVillaQuery('')} hitSlop={8} style={styles.modalSearchClear}>
+                      <X size={14} color="#64748B" />
+                    </Pressable>
+                  ) : null}
+                </View>
+              </View>
+
+              <ScrollView showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled" style={styles.modalList}>
+                {onSelectAllProjects && !villaQuery.trim() ? <Pressable
                   accessibilityRole="button"
                   accessibilityState={{ selected: allProjectsSelected }}
-                  android_ripple={{ color: 'rgba(247, 140, 38, 0.16)' }}
+                  android_ripple={{ color: 'rgba(247, 140, 38, 0.12)' }}
                   style={({ pressed }) => [
                     styles.unitRow,
                     allProjectsSelected && styles.unitRowSelected,
-                    Platform.OS !== 'android' && pressed && { opacity: 0.8 },
+                    Platform.OS !== 'android' && pressed && { opacity: 0.85 },
                   ]}
                   onPress={() => { onSelectAllProjects(); setVisible(false); }}
                 >
                   <Text style={[styles.unitCode, allProjectsSelected && styles.unitCodeSelected]}>{tr("Todas las villas")}</Text>
-                  {allProjectsSelected ? <Check color="#FFFFFF" size={16} /> : null}
+                  {allProjectsSelected ? <Check color="#f78c26" size={18} strokeWidth={2.5} /> : null}
                 </Pressable> : null}
-                {grouped.map(([desarrollo, units]) => (
+                {grouped.length === 0 ? (
+                  <View style={styles.emptySearchState}>
+                    <Search size={22} color="#94A3B8" />
+                    <Text style={styles.emptySearchText}>{tr('Sin resultados')}</Text>
+                  </View>
+                ) : grouped.map(([desarrollo, units]) => (
                   <View key={desarrollo} style={styles.devSection}>
                     <Text style={styles.devName}>{desarrollo}</Text>
                     {units.map((unit) => {
@@ -196,11 +242,11 @@ export const HeaderCaboSystems = React.memo(function HeaderCaboSystems({
                           key={unit.id}
                           accessibilityRole="button"
                           accessibilityState={{ selected: isSelected }}
-                          android_ripple={{ color: 'rgba(247, 140, 38, 0.16)' }}
+                          android_ripple={{ color: 'rgba(247, 140, 38, 0.12)' }}
                           style={({ pressed }) => [
                             styles.unitRow,
                             isSelected && styles.unitRowSelected,
-                            Platform.OS !== 'android' && pressed && { opacity: 0.8 },
+                            Platform.OS !== 'android' && pressed && { opacity: 0.85 },
                           ]}
                           onPress={() => {
                             onSelectProject?.(unit);
@@ -210,15 +256,15 @@ export const HeaderCaboSystems = React.memo(function HeaderCaboSystems({
                           <Text style={[styles.unitCode, isSelected && styles.unitCodeSelected]}>
                             {unitName}
                           </Text>
-                          {isSelected && <Check color="#FFFFFF" size={16} strokeWidth={2.8} />}
+                          {isSelected && <Check color="#f78c26" size={18} strokeWidth={2.5} />}
                         </Pressable>
                       );
                     })}
                   </View>
                 ))}
               </ScrollView>
-            </Pressable>
-          </Pressable>
+            </View>
+          </KeyboardAvoidingView>
         </Modal>
       )}
     </View>
@@ -268,18 +314,19 @@ const styles = StyleSheet.create({
     minHeight: 78,
   },
   logoContainer: {
-    width: 162,
+    width: 54,
     height: 54,
     justifyContent: 'center',
     alignItems: 'flex-start',
-    marginTop: -3,
+    marginLeft: 8,
+    marginTop: -7,
   },
   logo: {
-    width: 162,
+    width: 54,
     height: 54,
   },
   logoTablet: {
-    width: 180,
+    width: 60,
     height: 60,
   },
   selector: {
@@ -402,15 +449,57 @@ const styles = StyleSheet.create({
     marginTop: 2,
   },
   modalClose: {
-    width: 32,
-    height: 32,
-    borderRadius: BorderRadius.full,
-    backgroundColor: Colors.background,
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    backgroundColor: '#F1F5F9',
     justifyContent: 'center',
     alignItems: 'center',
   },
+  modalSearchWrap: {
+    paddingHorizontal: Spacing.lg,
+    paddingTop: 12,
+    paddingBottom: 6,
+  },
+  modalSearchBox: {
+    height: 42,
+    borderRadius: 999,
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    backgroundColor: '#F8FAFC',
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 14,
+    gap: 8,
+  },
+  modalSearchInput: {
+    flex: 1,
+    fontFamily: 'Outfit_400Regular',
+    fontSize: 14,
+    color: '#0F172A',
+    paddingVertical: 0,
+  },
+  modalSearchClear: {
+    width: 24,
+    height: 24,
+    borderRadius: 12,
+    backgroundColor: '#E2E8F0',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   modalList: {
     paddingVertical: Spacing.xs,
+  },
+  emptySearchState: {
+    paddingVertical: 32,
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+  },
+  emptySearchText: {
+    fontFamily: 'Outfit_500Medium',
+    fontSize: 13.5,
+    color: '#64748B',
   },
   devSection: {
     paddingHorizontal: Spacing.lg,
@@ -432,22 +521,22 @@ const styles = StyleSheet.create({
     paddingVertical: 12,
     paddingHorizontal: 14,
     marginBottom: 6,
-    borderRadius: BorderRadius.lg,
-    backgroundColor: Colors.background,
+    borderRadius: 10,
+    backgroundColor: '#FFFFFF',
     borderWidth: 1,
-    borderColor: Colors.borderLight,
+    borderColor: '#E2E8F0',
   },
   unitRowSelected: {
-    backgroundColor: Colors.primary,
-    borderColor: Colors.primary,
+    backgroundColor: '#FFF7ED',
+    borderColor: '#FED7AA',
   },
   unitCode: {
-    fontFamily: 'Outfit_600SemiBold',
+    fontFamily: 'Outfit_500Medium',
     fontSize: 14,
-    color: Colors.text,
+    color: '#334155',
   },
   unitCodeSelected: {
-    color: '#FFFFFF',
-    fontFamily: 'Outfit_700Bold',
+    color: '#C2410C',
+    fontFamily: 'Outfit_600SemiBold',
   },
 });

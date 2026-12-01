@@ -77,3 +77,20 @@ test('pending records from one account are never drained by another account', as
   assert.equal(app.sent.length, 0); assert.equal((await app.service.fieldOutboxSummary('bob')).count, 0); stopBob();
   const stopAliceAgain = app.service.startFieldSync('alice'); app.connect(true); await settle(); assert.equal(app.sent.length, 1); stopAliceAgain();
 });
+test('online session preparer reconciles offline auth before draining pending field records', async () => {
+  const app = setup();
+  const order = [];
+  app.service.setFieldSyncSessionPreparer(async (owner) => {
+    order.push(`prepare:${owner}`);
+  });
+  const stop = app.service.startFieldSync('alice');
+  await app.service.queueFieldRecord(app.input);
+  await settle();
+  assert.deepEqual(order, []);
+  app.connect(true);
+  await settle();
+  assert.deepEqual(order, ['prepare:alice']);
+  assert.equal(app.sent.length, 1);
+  app.service.setFieldSyncSessionPreparer(undefined);
+  stop();
+});

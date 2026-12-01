@@ -6,6 +6,7 @@ import { useSidebar } from '../../context/SidebarContext';
 import { useAdminAuth } from '../../context/AdminAuthContext';
 import type { LiveWorker } from '../../types/fleet';
 import { dateKey, shiftDate } from '../../lib/taskDates';
+import { canCreateTaskInTasks } from '../../lib/taskProgressAccess';
 import { AppSelect } from '../ui/AppSelect';
 import { NotificationCenter } from './NotificationCenter';
 import { AgendaDateTimeField } from '../agenda/AgendaDateTimeField';
@@ -61,7 +62,7 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
   const { isAdmin, user, adminProfile } = useAdminAuth();
   const {
     activeItem, isMobileOpen, setIsMobileOpen,
-    taskSearchQuery, setTaskSearchQuery, requestCreateTask,
+    taskSearchQuery, setTaskSearchQuery, requestCreateTask, requestCreateFase,
     agendaSearchQuery, setAgendaSearchQuery, requestCreateEvent,
     chatSearchQuery, setChatSearchQuery, requestCreateChatGroup,
     teamSearchQuery, setTeamSearchQuery, requestCreateTeamInvite,
@@ -72,23 +73,24 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
   const isTracking = activeItem === 'radar';
   const isRadar = isTracking && trackingSection === 'map';
   const isChecks = isTracking && trackingSection === 'checks';
-  const isTasks = activeItem === 'proyectos' || activeItem === 'agenda';
+  const isTasks = activeItem === 'proyectos' || activeItem === 'tasks' || activeItem === 'agenda';
   const isAgenda = activeItem === 'agenda';
   const isChat = activeItem === 'chat';
   const isCollaborators = activeItem === 'colaboradores';
   const isDirectory = activeItem === 'directorio-proyectos';
   const isWarranty = activeItem === 'garantias';
-  const isTeam = isCollaborators || activeItem === 'invitaciones';
+  const isTeam = activeItem === 'invitaciones';
   const isHistory = activeItem === 'historial' || (activeItem === 'radar' && trackingSection === 'history');
   const canManageEvents = Boolean(user && adminProfile?.activo);
+  const canCreateTasksSection = canCreateTaskInTasks(adminProfile);
   const canManageChat = Boolean(user && adminProfile?.activo && ['admin', 'supervisor_instalacion'].includes(adminProfile.rol || ''));
   const hasSearch = isRadar || isTasks || isChat || isCollaborators || isDirectory || isWarranty;
   const sectionQuery = isAgenda ? agendaSearchQuery : isTasks ? taskSearchQuery : isChat ? chatSearchQuery : isCollaborators ? teamSearchQuery : isDirectory ? directorySearchQuery : isWarranty ? warrantySearchQuery : searchQuery;
   const changeSectionQuery = isAgenda ? setAgendaSearchQuery : isTasks ? setTaskSearchQuery : isChat ? setChatSearchQuery : isCollaborators ? setTeamSearchQuery : isDirectory ? setDirectorySearchQuery : isWarranty ? setWarrantySearchQuery : onSearchChange;
   const searchLabel = isAgenda ? t('Buscar eventos') : isTasks ? t('Buscar tareas') : isChat ? t('Buscar grupo o proyecto') : isCollaborators ? t('Buscar colaboradores') : isDirectory ? t('Buscar villas o números de proyecto') : isWarranty ? t('Buscar garantías') : t('header.searchPlaceholder');
   const searchPlaceholder = isAgenda ? t('Buscar evento o ubicación...') : isTasks ? t('Buscar tarea, villa o responsable...') : isChat ? t('Buscar grupo o proyecto...') : isCollaborators ? t('Buscar colaborador por nombre, correo o rol...') : isDirectory ? t('Buscar villa o número de proyecto...') : isWarranty ? t('Buscar folio, villa, equipo o serie...') : t('header.searchPlaceholder');
-  const teamTitles: Record<string, string> = { colaboradores: t('sidebar.collaborators'), invitaciones: t('sidebar.invitations'), 'directorio-proyectos': t('Proyectos') };
-  const title = isChecks ? t('Historial de checks') : isHistory ? t('sidebar.history') : isTracking ? t('sidebar.radar') : teamTitles[activeItem] || (activeItem === 'garantias' ? (locale.startsWith('es') ? 'Garantías' : 'Warranties') : activeItem === 'chat' ? t('sidebar.chat') : activeItem === 'agenda' ? t('sidebar.agenda') : activeItem === 'proyectos' ? t('sidebar.projects') : isHistory ? t('sidebar.history') : t('sidebar.radar'));
+  const teamTitles: Record<string, string> = { colaboradores: t('sidebar.collaborators'), invitaciones: t('sidebar.invitations'), 'directorio-proyectos': t('Proyectos'), tasks: 'Tasks', proyectos: 'Tasks' };
+  const title = isChecks ? t('Historial de checks') : isHistory ? t('sidebar.history') : isTracking ? t('sidebar.radar') : teamTitles[activeItem] || (activeItem === 'garantias' ? (locale.startsWith('es') ? 'Garantías' : 'Warranties') : activeItem === 'chat' ? t('sidebar.chat') : activeItem === 'agenda' ? t('sidebar.agenda') : (activeItem === 'tasks' || activeItem === 'proyectos') ? 'Tasks' : isHistory ? t('sidebar.history') : t('sidebar.radar'));
   const today = dateKey(new Date());
   const yesterday = shiftDate(today, -1);
 
@@ -97,7 +99,7 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
   const teamMenuContainerRef = useRef<HTMLDivElement>(null);
 
   const sortedWorkers = useMemo(() => {
-    return [...workers].sort((a, b) => {
+    return workers.toSorted((a, b) => {
       const aMoving = !a.isOffline && (a.location?.velocidad || 0) > 12;
       const bMoving = !b.isOffline && (b.location?.velocidad || 0) > 12;
       if (aMoving !== bMoving) return aMoving ? -1 : 1;
@@ -264,7 +266,16 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
         </button>
       </div>}
       <div className="header-status flex items-center justify-end gap-3 text-xs tabular-nums">
-        {isTasks && (isAgenda ? canManageEvents : isAdmin) && <button type="button" onClick={isAgenda ? requestCreateEvent : requestCreateTask} className="inline-flex h-10 items-center gap-2 whitespace-nowrap rounded-lg bg-brand-500 px-3 text-sm font-semibold text-white hover:bg-brand-600"><Plus size={16} aria-hidden="true" />{isAgenda ? t('Nuevo evento') : t('Nueva Tarea')}</button>}
+        {isTasks && (isAgenda ? canManageEvents : activeItem === 'tasks' ? Boolean(user && (isAdmin || canCreateTasksSection)) : isAdmin) && (
+          <button
+            type="button"
+            onClick={isAgenda ? requestCreateEvent : activeItem === 'proyectos' ? requestCreateFase : requestCreateTask}
+            className="inline-flex h-10 items-center gap-2 whitespace-nowrap rounded-lg bg-brand-500 px-3 text-sm font-semibold text-white hover:bg-brand-600"
+          >
+            <Plus size={16} aria-hidden="true" />
+            {isAgenda ? t('Nuevo evento') : activeItem === 'proyectos' ? t('Nueva Fase') : t('Nueva Tarea')}
+          </button>
+        )}
         {isChat && canManageChat && <button type="button" onClick={requestCreateChatGroup} className="inline-flex h-10 items-center gap-2 whitespace-nowrap rounded-lg bg-brand-500 px-3 text-sm font-semibold text-white hover:bg-brand-600"><Plus size={16} aria-hidden="true" />{t('Nuevo grupo')}</button>}
         {isWarranty && <button type="button" onClick={requestCreateWarranty} className="inline-flex h-10 items-center gap-2 whitespace-nowrap rounded-lg bg-brand-500 px-3 text-sm font-semibold text-white hover:bg-brand-600"><Plus size={16} aria-hidden="true" />{t('Nueva garantía')}</button>}
         {isTeam && <button type="button" onClick={requestCreateTeamInvite} className="inline-flex h-10 items-center gap-2 whitespace-nowrap rounded-lg bg-brand-500 px-3 text-sm font-semibold text-white hover:bg-brand-600"><Plus size={16} aria-hidden="true" />{t('Nueva invitación')}</button>}

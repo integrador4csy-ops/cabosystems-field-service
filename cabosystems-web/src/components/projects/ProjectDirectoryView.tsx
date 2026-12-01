@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { FormEvent, ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import { ArrowDownAZ, ArrowLeft, ArrowUpZA, Building2, Check, ChevronDown, ChevronRight, Filter, ListFilter, LocateFixed, Loader2, MapPin, Plus, RefreshCw, Search, Settings2, Trash2, UserRoundCog, Users, X } from 'lucide-react';
+import { ArrowDownAZ, ArrowLeft, ArrowUpZA, Check, ChevronDown, ChevronRight, Filter, Folder, FolderOpen, Link2, ListFilter, ListTodo, LocateFixed, Loader2, MapPin, Plus, RefreshCw, Search, Trash2, Users, X } from 'lucide-react';
 import { useAdminAuth } from '../../context/AdminAuthContext';
 import { useTranslation } from '../../context/LanguageContext';
 import { getRoleLabel } from '../../lib/uiTranslations';
@@ -13,6 +13,8 @@ import type { Profile } from '../../types/fleet';
 import { AppSelect } from '../ui/AppSelect';
 import { useDialog } from '../ui/useDialog';
 import { useSidebar } from '../../context/SidebarContext';
+import { VillaTasksSection } from './VillaTasksSection';
+import { VillaResourcesSection } from './VillaResourcesSection';
 import { layoutViewport } from '../../lib/layoutViewport';
 import { VillaGeofenceMap } from './VillaGeofenceMap';
 import './ProjectDirectory.css';
@@ -24,13 +26,20 @@ export const prefetchDirectory = (resources: SectionResources, admin: boolean) =
 const EMPTY: ProjectDirectory = { developments: [], villas: [], members: [], staff: [], globalGrants: [], developmentGrants: [] };
 const normalize = (value: string) => value.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
 const personName = (person: Profile) => person.nombre || person.full_name || person.id.slice(0, 8);
-type VillaDetailTab = 'team' | 'participants' | 'location';
-const PROJECT_STATUSES: ProjectVilla['estatus'][] = ['activo', 'pausado', 'en_conciliacion', 'finalizado'];
+const personInitials = (person: Profile) => {
+  const parts = personName(person).trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return '?';
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+  return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
+};
+type VillaDetailTab = 'tasks' | 'team' | 'location' | 'resources';
+const PROJECT_STATUSES: ProjectVilla['estatus'][] = ['activo', 'pausado', 'en_conciliacion', 'finalizado', 'prospecto'];
 
 function projectStatusLabel(c: ProjectCopy, status: ProjectVilla['estatus']) {
   if (status === 'activo') return c.active;
   if (status === 'pausado') return c.paused;
   if (status === 'en_conciliacion') return c.reconciliation;
+  if (status === 'prospecto') return c.prospect;
   return c.completed;
 }
 
@@ -39,7 +48,7 @@ function ProjectModal({ title, close, children, c, busy = false, className = '',
   const titleId = 'project-dialog-title';
   return createPortal(<div className="pd-backdrop" onClick={event => { if (event.target === event.currentTarget && !busy) close(); }}>
     <div ref={ref} role={role} aria-modal="true" aria-labelledby={titleId} aria-describedby={descriptionId} tabIndex={-1} className={`pd-modal ${className}`}>
-      <header><h2 id={titleId}>{title}</h2><button type="button" className="pd-icon" aria-label={c.close} disabled={busy} onClick={close}><X size={20} /></button></header>{children}
+      <header><h2 id={titleId}>{title}</h2><button type="button" className="pd-close-btn" aria-label={c.close} disabled={busy} onClick={close}><X size={18} /></button></header>{children}
     </div>
   </div>, document.body);
 }
@@ -78,10 +87,10 @@ function DeleteVillaDialog({ villa, c, busy, error, close, confirm }: { villa: P
   </ProjectModal>;
 }
 
-function CreateLocation({ development, c, close, created }: { development?: Development; c: ProjectCopy; close: () => void; created: (developmentId: string, villaId?: string) => Promise<void> }) {
+function CreateLocation({ development, c, close, created, defaultStatus = 'activo' }: { development?: Development; c: ProjectCopy; close: () => void; created: (developmentId: string, villaId?: string) => Promise<void>; defaultStatus?: ProjectVilla['estatus'] }) {
   const [name, setName] = useState(''); const [description, setDescription] = useState('');
   const [projectNumber, setProjectNumber] = useState(''); const [client, setClient] = useState('');
-  const [status, setStatus] = useState<ProjectVilla['estatus']>('activo');
+  const [status, setStatus] = useState<ProjectVilla['estatus']>(defaultStatus);
   const [busy, setBusy] = useState(false); const [error, setError] = useState('');
   const submit = async (event: FormEvent) => {
     event.preventDefault(); if (busy || !name.trim() || (development && (!projectNumber.trim() || !client.trim()))) return; setBusy(true); setError('');
@@ -97,7 +106,7 @@ function CreateLocation({ development, c, close, created }: { development?: Deve
       <label>{development ? c.villaName : c.developmentName}<input autoFocus required maxLength={120} value={name} onChange={event => setName(event.target.value)} /></label>
       {development && <div className="pd-create-grid">
         <label>{c.projectNumber}<input required maxLength={120} value={projectNumber} onChange={event => setProjectNumber(event.target.value)} /></label>
-        <label>{c.projectStatus}<AppSelect value={status} onChange={event => setStatus(event.target.value as ProjectVilla['estatus'])}>{PROJECT_STATUSES.map(item => <option key={item} value={item}>{projectStatusLabel(c, item)}</option>)}</AppSelect></label>
+        <label>{c.projectStatus}<AppSelect value={status} onChange={event => setStatus(event.target.value as ProjectVilla['estatus'])}>{(defaultStatus === 'prospecto' ? (['prospecto'] as const) : PROJECT_STATUSES.filter(s => s !== 'prospecto')).map(item => <option key={item} value={item}>{projectStatusLabel(c, item)}</option>)}</AppSelect></label>
         <label className="pd-create-wide">{c.client}<input required maxLength={200} value={client} onChange={event => setClient(event.target.value)} /></label>
       </div>}
       {development && <label>{c.description}<textarea rows={3} maxLength={2000} value={description} onChange={event => setDescription(event.target.value)} /></label>}
@@ -111,29 +120,281 @@ function AccessSettings({ development, data, c, close, changed }: { development?
   const { t } = useTranslation();
   const grants = development ? data.developmentGrants.filter(g => g.desarrollo_id === development.id) : data.globalGrants;
   const assigned = new Set(grants.map(g => g.usuario_id));
-  const [query, setQuery] = useState(''); const [personId, setPersonId] = useState(''); const [busy, setBusy] = useState(false);
-  const [error, setError] = useState(''); const [notice, setNotice] = useState('');
+  const [query, setQuery] = useState('');
+  const [pickerOpen, setPickerOpen] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
+  const pickerRef = useRef<HTMLDivElement>(null);
+  const dialogRef = useDialog<HTMLDivElement>(true, () => {
+    if (pickerOpen) {
+      setPickerOpen(false);
+      return;
+    }
+    if (!busy) close();
+  });
+
+  useEffect(() => {
+    if (!pickerOpen) return;
+    const handleOutsideClick = (event: MouseEvent) => {
+      if (pickerRef.current && !pickerRef.current.contains(event.target as Node)) {
+        setPickerOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleOutsideClick);
+    return () => document.removeEventListener('mousedown', handleOutsideClick);
+  }, [pickerOpen]);
+
   const available = data.staff.filter(p => p.activo && p.rol !== 'admin' && !assigned.has(p.id) && normalize(personName(p)).includes(normalize(query)));
-  const grantPeople = data.staff.filter(p => p.rol === 'admin' || assigned.has(p.id));
+  const additionalPeople = data.staff.filter(p => p.rol !== 'admin' && assigned.has(p.id));
+  const adminPeople = data.staff.filter(p => p.rol === 'admin');
+
   const change = async (userId: string, grant: boolean) => {
-    if (busy) return; setBusy(true); setError(''); setNotice('');
-    try { if (grant) await grantProjectAccess(userId, development?.id); else await revokeProjectAccess(userId, development?.id); await changed(); setPersonId(''); setNotice(grant ? c.granted : c.revoked); }
-    catch (err) { setError(projectError(err, c)); } finally { setBusy(false); }
+    if (busy) return;
+    setBusy(true);
+    setError('');
+    setNotice('');
+    try {
+      if (grant) await grantProjectAccess(userId, development?.id);
+      else await revokeProjectAccess(userId, development?.id);
+      await changed();
+      if (grant) {
+        setQuery('');
+        setPickerOpen(false);
+      }
+      setNotice(grant ? c.granted : c.revoked);
+    } catch (err) {
+      setError(projectError(err, c));
+    } finally {
+      setBusy(false);
+    }
   };
-  return <ProjectModal title={development ? `${c.developmentAccess} · ${development.nombre}` : c.globalAccess} c={c} close={close} busy={busy}>
-    <div className="pd-form"><p className="pd-muted">{development ? c.developmentHelp : c.globalHelp}</p>
-      <label>{c.peopleSearch}<input type="search" value={query} onChange={event => { setQuery(event.target.value); setPersonId(''); }} /></label>
-      <div className="pd-add-row"><AppSelect aria-label={c.grant} value={personId} onChange={event => setPersonId(event.target.value)} disabled={busy}><option value="">{c.unassigned}</option>{available.map(p => <option key={p.id} value={p.id}>{personName(p)} · {getRoleLabel(p.rol || '', t)}</option>)}</AppSelect><button className="pd-primary" type="button" disabled={busy || !personId || !available.some(p => p.id === personId)} onClick={() => void change(personId, true)}>{c.grant}</button></div>
-      <div className="pd-people">{grantPeople.map(p => <div key={p.id} className="pd-person"><div><strong>{personName(p)}</strong><span>{p.rol === 'admin' ? c.administrator : getRoleLabel(p.rol || '', t)}</span></div>{p.rol !== 'admin' && <button className="pd-button" type="button" disabled={busy} onClick={() => void change(p.id, false)} aria-label={`${c.removeAccess}: ${personName(p)}`}>{c.remove}</button>}</div>)}{grants.length === 0 && <p className="pd-muted">{c.noGrants}</p>}</div>
-      <p className="pd-muted pd-help">{c.revokeHelp}</p>{error && <p role="alert" className="pd-error">{error}</p>}<p role="status" className="pd-notice">{notice}</p>
-    </div>
-  </ProjectModal>;
+
+  const titleId = 'project-access-dialog-title';
+  const title = development ? `${c.developmentAccess} · ${development.nombre}` : c.globalAccess;
+
+  return createPortal(
+    <div
+      className="pd-gcal-backdrop"
+      onClick={event => {
+        if (event.target === event.currentTarget && !busy) close();
+      }}
+    >
+      <div
+        ref={dialogRef}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={titleId}
+        tabIndex={-1}
+        className="pd-gcal-modal"
+      >
+        {/* Header */}
+        <header className="flex items-start justify-between gap-4 px-6 pt-5 pb-4 border-b border-slate-100">
+          <div className="min-w-0">
+            <h2 id={titleId} className="text-base font-semibold text-slate-900 leading-snug">
+              {title}
+            </h2>
+            <p className="mt-1 text-xs text-slate-500 leading-relaxed">
+              {development ? c.developmentHelp : c.globalHelp}
+            </p>
+          </div>
+          <button
+            type="button"
+            className="pd-gcal-close"
+            aria-label={c.close}
+            disabled={busy}
+            onClick={close}
+          >
+            <X size={18} />
+          </button>
+        </header>
+
+        {/* Body */}
+        <div className="flex-1 min-h-0 overflow-y-auto px-6 py-4 space-y-5">
+          {/* Search & 1-click Grant Picker */}
+          <div className="relative" ref={pickerRef}>
+            <div className="flex items-center gap-2.5 rounded-xl border border-slate-200 bg-slate-50/70 px-3.5 py-2.5 transition-all focus-within:bg-white focus-within:border-brand-500 focus-within:ring-2 focus-within:ring-orange-500/15">
+              <Search size={16} className="text-slate-400 shrink-0" aria-hidden="true" />
+              <input
+                type="text"
+                value={query}
+                disabled={busy}
+                onFocus={() => setPickerOpen(true)}
+                onChange={event => {
+                  setQuery(event.target.value);
+                  setPickerOpen(true);
+                }}
+                placeholder={c.peopleSearch}
+                aria-label={c.peopleSearch}
+                className="w-full min-w-0 bg-transparent text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none"
+              />
+              {query && (
+                <button
+                  type="button"
+                  onClick={() => setQuery('')}
+                  className="rounded-full p-0.5 text-slate-400 hover:bg-slate-200/70 hover:text-slate-700 transition-colors"
+                  aria-label={c.clearValues}
+                >
+                  <X size={14} />
+                </button>
+              )}
+            </div>
+
+            {pickerOpen && (
+              <div className="mt-1.5 rounded-xl border border-slate-200 bg-white shadow-lg overflow-hidden">
+                <div className="max-h-52 overflow-y-auto divide-y divide-slate-100">
+                  {available.length === 0 ? (
+                    <p className="px-4 py-3.5 text-xs text-slate-500 text-center">
+                      {c.noPeople}
+                    </p>
+                  ) : (
+                    available.map(person => (
+                      <button
+                        key={person.id}
+                        type="button"
+                        disabled={busy}
+                        onClick={() => void change(person.id, true)}
+                        className="w-full flex items-center justify-between gap-3 px-3.5 py-2.5 text-left hover:bg-orange-50/60 transition-colors cursor-pointer disabled:opacity-50"
+                      >
+                        <div className="flex items-center gap-3 min-w-0">
+                          <span className="h-8 w-8 rounded-full bg-orange-100 text-brand-700 font-semibold text-xs flex items-center justify-center shrink-0 overflow-hidden">
+                            {person.avatar_url ? (
+                              <img src={person.avatar_url} alt="" className="h-full w-full object-cover" />
+                            ) : (
+                              personInitials(person)
+                            )}
+                          </span>
+                          <div className="min-w-0">
+                            <p className="text-sm font-medium text-slate-900 truncate">{personName(person)}</p>
+                            <p className="text-xs text-slate-500 truncate">{getRoleLabel(person.rol || '', t)}</p>
+                          </div>
+                        </div>
+                        <span className="inline-flex items-center gap-1 rounded-full bg-orange-50 border border-orange-200/80 px-2.5 py-1 text-xs font-semibold text-brand-700 shrink-0">
+                          <Plus size={12} />
+                          {c.grant}
+                        </span>
+                      </button>
+                    ))
+                  )}
+                </div>
+              </div>
+            )}
+          </div>
+
+          {/* Status Feedback */}
+          {error && (
+            <p role="alert" className="rounded-xl border border-red-200 bg-red-50 px-3.5 py-2.5 text-xs font-medium text-red-700">
+              {error}
+            </p>
+          )}
+          {notice && (
+            <p role="status" className="flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 py-2.5 text-xs font-medium text-emerald-700">
+              <Check size={14} className="shrink-0" />
+              <span>{notice}</span>
+            </p>
+          )}
+
+          {/* Additional Granted Permissions */}
+          <section className="space-y-2.5">
+            <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+              {c.additionalAccess}
+            </h3>
+            {additionalPeople.length === 0 ? (
+              <div className="flex items-center gap-2.5 rounded-xl border border-dashed border-slate-200 bg-slate-50/70 px-4 py-3 text-xs text-slate-500">
+                <Users size={15} className="text-slate-400 shrink-0" />
+                <span>{c.noGrants}</span>
+              </div>
+            ) : (
+              <div className="divide-y divide-slate-100 rounded-xl border border-slate-200/90 bg-white overflow-hidden">
+                {additionalPeople.map(person => (
+                  <div key={person.id} className="flex items-center justify-between gap-3 px-3.5 py-2.5">
+                    <div className="flex items-center gap-3 min-w-0">
+                      <span className="h-9 w-9 rounded-full bg-orange-50 border border-orange-200/70 text-brand-700 font-semibold text-xs flex items-center justify-center shrink-0 overflow-hidden">
+                        {person.avatar_url ? (
+                          <img src={person.avatar_url} alt="" className="h-full w-full object-cover" />
+                        ) : (
+                          personInitials(person)
+                        )}
+                      </span>
+                      <div className="min-w-0">
+                        <p className="text-sm font-medium text-slate-900 truncate">{personName(person)}</p>
+                        <p className="text-xs text-slate-500 truncate">{getRoleLabel(person.rol || '', t)}</p>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => void change(person.id, false)}
+                      aria-label={`${c.removeAccess}: ${personName(person)}`}
+                      className="inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-medium text-slate-600 hover:bg-red-50 hover:text-red-700 transition-colors cursor-pointer shrink-0 disabled:opacity-50"
+                    >
+                      {c.remove}
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
+          </section>
+
+          {/* Administrators (access included) */}
+          {adminPeople.length > 0 && (
+            <section className="space-y-2.5">
+              <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+                {c.includedAdmins}
+              </h3>
+              <div className="divide-y divide-slate-100 rounded-xl border border-slate-200/80 bg-slate-50/40 overflow-hidden">
+                {adminPeople.map(person => (
+                  <div key={person.id} className="flex items-center justify-between gap-3 px-3.5 py-2.5">
+                    <div className="flex items-center gap-3 min-w-0">
+                      <span className="h-9 w-9 rounded-full bg-slate-200/80 text-slate-700 font-semibold text-xs flex items-center justify-center shrink-0 overflow-hidden">
+                        {person.avatar_url ? (
+                          <img src={person.avatar_url} alt="" className="h-full w-full object-cover" />
+                        ) : (
+                          personInitials(person)
+                        )}
+                      </span>
+                      <div className="min-w-0">
+                        <p className="text-sm font-medium text-slate-800 truncate">{personName(person)}</p>
+                        <p className="text-xs text-slate-500 truncate">{getRoleLabel(person.rol || '', t)}</p>
+                      </div>
+                    </div>
+                    <span className="inline-flex items-center rounded-full bg-slate-100 border border-slate-200/70 px-2.5 py-1 text-[11px] font-medium text-slate-600 shrink-0">
+                      {c.administrator}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </section>
+          )}
+        </div>
+
+        {/* Footer */}
+        <footer className="flex items-center justify-between gap-4 border-t border-slate-100 bg-slate-50/60 px-6 py-3.5">
+          <p className="text-[11.5px] text-slate-500 leading-snug">
+            {c.revokeHelp}
+          </p>
+          <button
+            type="button"
+            disabled={busy}
+            onClick={close}
+            className="inline-flex h-9 items-center justify-center rounded-xl bg-brand-500 px-5 text-xs font-semibold text-white shadow-xs hover:bg-orange-600 transition-colors cursor-pointer shrink-0 disabled:opacity-50"
+          >
+            {c.close}
+          </button>
+        </footer>
+      </div>
+    </div>,
+    document.body
+  );
 }
 
 function VillaTeam({ villa, data, admin, c, close, saved, deleted, onDirty }: { villa: ProjectVilla; data: ProjectDirectory; admin: boolean; c: ProjectCopy; close: () => void; saved: () => Promise<void>; deleted: () => Promise<void>; onDirty: (dirty: boolean) => void }) {
-  const { t } = useTranslation();
+  const { t, language } = useTranslation();
   const initialMembers = data.members.filter(m => m.proyecto_id === villa.id);
   const initial = initialMembers.map(m => m.usuario_id);
+  const availableStatuses: ProjectVilla['estatus'][] = villa.estatus === 'prospecto'
+    ? ['prospecto', 'activo']
+    : PROJECT_STATUSES.filter(s => s !== 'prospecto');
   const [integrator, setIntegrator] = useState(villa.integrador_id || ''); const [technician, setTechnician] = useState(villa.tecnico_id || '');
   const [villaName, setVillaName] = useState(villa.villa); const [projectNumber, setProjectNumber] = useState(villa.numero_proyecto || '');
   const [client, setClient] = useState(villa.cliente || ''); const [description, setDescription] = useState(villa.descripcion || '');
@@ -151,7 +412,8 @@ function VillaTeam({ villa, data, admin, c, close, saved, deleted, onDirty }: { 
     return acc;
   });
   const [personId, setPersonId] = useState('');
-  const [activeTab, setActiveTab] = useState<VillaDetailTab>('team');
+  const [activeTab, setActiveTab] = useState<VillaDetailTab>('tasks');
+  const [villaTaskCount, setVillaTaskCount] = useState<number | undefined>(undefined);
   const [busy, setBusy] = useState(false); const [error, setError] = useState(''); const [notice, setNotice] = useState('');
   const [deleteOpen, setDeleteOpen] = useState(false); const [deleting, setDeleting] = useState(false); const [deleteError, setDeleteError] = useState('');
   const accessSignature = participants.map(id => `${id}:${participantAccess[id] || 'mis_tareas'}`).sort().join();
@@ -191,6 +453,9 @@ function VillaTeam({ villa, data, admin, c, close, saved, deleted, onDirty }: { 
       }
       const allTasks = participants.filter(id => participantAccess[id] === 'todas_las_tareas');
       if (!villaName.trim()) throw Object.assign(new Error(c.villaName), { code: 'INVALID_VILLA_NAME' });
+      if (villa.estatus === 'prospecto' && status !== 'prospecto' && status !== 'activo') {
+        throw Object.assign(new Error(language === 'es' ? 'Un prospecto solo puede cambiar a estatus Activo.' : 'A prospect can only change to Active status.'), { code: 'INVALID_STATUS' });
+      }
       if (detailsDirty) await updateVillaDetails(villa.id, { villa: villaName, numeroProyecto: projectNumber, cliente: client, descripcion: description, estatus: status });
       if (geofenceDirty) await updateVillaGeofence(villa.id, { latitude: parsedLatitude, longitude: parsedLongitude, radiusMeters: parsedRadius });
       if (teamDirty) await saveProjectTeam(villa, integrator, technician, participants, allTasks);
@@ -205,12 +470,13 @@ function VillaTeam({ villa, data, admin, c, close, saved, deleted, onDirty }: { 
     finally { setDeleting(false); }
   };
   const tabs: Array<{ id: VillaDetailTab; label: string; icon: typeof Users; count?: number }> = [
-    { id: 'team', label: c.teamTab, icon: UserRoundCog },
-    { id: 'participants', label: c.participantsTab, icon: Users, count: participants.length },
+    { id: 'tasks', label: language === 'es' ? 'Tareas' : 'Tasks', icon: ListTodo, count: villaTaskCount },
+    { id: 'team', label: c.teamTab, icon: Users, count: participants.length },
     { id: 'location', label: c.locationTab, icon: MapPin },
+    { id: 'resources', label: language === 'es' ? 'Recursos' : 'Resources', icon: Link2 },
   ];
-  return <aside className="pd-detail" aria-label={`${c.participants}: ${villa.villa}`}>
-    <header><div><p className="pd-muted">{villa.desarrollo}</p><h2>{villa.villa}</h2></div><button type="button" className="pd-icon" aria-label={c.close} disabled={busy} onClick={close}><X size={20} /></button></header>
+  return <aside className="pd-detail is-tasks-tab" aria-label={`${c.teamTab}: ${villa.villa}`}>
+    <header><div><p className="pd-muted">{villa.desarrollo}</p><h2>{villa.villa}</h2></div><button type="button" className="pd-close-btn" aria-label={c.close} disabled={busy} onClick={close}><X size={18} /></button></header>
     <div className="pd-detail-tabs" role="tablist" aria-label={c.villaSections}>
       {tabs.map(({ id, label, icon: Icon, count }) => <button
         key={id}
@@ -223,15 +489,118 @@ function VillaTeam({ villa, data, admin, c, close, saved, deleted, onDirty }: { 
         onClick={() => setActiveTab(id)}
       ><Icon size={15} /><span>{label}</span>{count !== undefined && <small>{count}</small>}</button>)}
     </div>
+    {activeTab === 'tasks' ? (
+      <VillaTasksSection
+        villa={villa}
+        staff={data.staff}
+        admin={admin}
+        onTaskCountChange={setVillaTaskCount}
+      />
+    ) : activeTab === 'resources' ? (
+      <VillaResourcesSection
+        villaId={villa.id}
+        admin={admin}
+      />
+    ) : (
     <form className="pd-team pd-form" onSubmit={event => void save(event)}>
       {activeTab === 'team' && <section id="villa-panel-team" role="tabpanel" aria-labelledby="villa-tab-team" className="pd-tab-panel">
-        {admin ? <div className="pd-villa-fields"><label className="pd-field-wide">{c.villaName}<input required maxLength={120} value={villaName} onChange={event => setVillaName(event.target.value)} disabled={busy} /></label><label>{c.projectNumber}<input maxLength={120} value={projectNumber} onChange={event => setProjectNumber(event.target.value)} disabled={busy} /></label><label>{c.client}<input maxLength={200} value={client} onChange={event => setClient(event.target.value)} disabled={busy} /></label><label className="pd-field-wide">{c.projectStatus}<AppSelect value={status} disabled={busy} onChange={event => setStatus(event.target.value as ProjectVilla['estatus'])}>{PROJECT_STATUSES.map(item => <option key={item} value={item}>{projectStatusLabel(c, item)}</option>)}</AppSelect></label><label className="pd-field-wide">{c.description}<textarea rows={3} maxLength={2000} value={description} onChange={event => setDescription(event.target.value)} disabled={busy} /></label></div> : <>{(villa.numero_proyecto || villa.cliente) && <dl className="pd-leads pd-project-facts">{villa.numero_proyecto && <><dt>{c.projectNumber}</dt><dd>{villa.numero_proyecto}</dd></>}{villa.cliente && <><dt>{c.client}</dt><dd>{villa.cliente}</dd></>}<dt>{c.projectStatus}</dt><dd>{projectStatusLabel(c, villa.estatus)}</dd></dl>}{villa.descripcion && <p className="pd-description">{villa.descripcion}</p>}</>}
-        {admin ? <>{[{ label: c.integrator, value: integrator, set: setIntegrator, options: integratorOptions }, { label: c.technician, value: technician, set: setTechnician, options: technicianOptions }].map(({ label, value, set, options }) => <label key={label}>{label}<AppSelect aria-label={label} value={value} disabled={busy} onChange={event => set(event.target.value)}><option value="">{c.unassigned}</option>{options.map(p => <option key={p.id} value={p.id}>{personName(p)} · {getRoleLabel(p.rol || '', t)}</option>)}{value && !options.some(p => p.id === value) && <option value={value}>{labelFor(value)}</option>}</AppSelect></label>)}</>
-          : <dl className="pd-leads"><dt>{c.integrator}</dt><dd>{labelFor(integrator)}</dd><dt>{c.technician}</dt><dd>{labelFor(technician)}</dd></dl>}
-        {admin && <div className="pd-villa-danger"><button type="button" className="pd-delete-link" disabled={busy || deleting} onClick={() => { setDeleteError(''); setDeleteOpen(true); }}><Trash2 size={15} />{c.deleteVilla}</button></div>}
+        <div className="pd-team-grid">
+          <div className="pd-team-col">
+            {admin ? <div className="pd-villa-fields"><label className="pd-field-wide">{c.villaName}<input required maxLength={120} value={villaName} onChange={event => setVillaName(event.target.value)} disabled={busy} /></label><label>{c.projectNumber}<input maxLength={120} value={projectNumber} onChange={event => setProjectNumber(event.target.value)} disabled={busy} /></label><label>{c.client}<input maxLength={200} value={client} onChange={event => setClient(event.target.value)} disabled={busy} /></label><label className="pd-field-wide">{c.projectStatus}<AppSelect value={status} disabled={busy} onChange={event => setStatus(event.target.value as ProjectVilla['estatus'])}>{availableStatuses.map(item => <option key={item} value={item}>{projectStatusLabel(c, item)}</option>)}</AppSelect></label><label className="pd-field-wide">{c.description}<textarea rows={3} maxLength={2000} value={description} onChange={event => setDescription(event.target.value)} disabled={busy} /></label></div> : <>{(villa.numero_proyecto || villa.cliente) && <dl className="pd-leads pd-project-facts">{villa.numero_proyecto && <><dt>{c.projectNumber}</dt><dd>{villa.numero_proyecto}</dd></>}{villa.cliente && <><dt>{c.client}</dt><dd>{villa.cliente}</dd></>}<dt>{c.projectStatus}</dt><dd>{projectStatusLabel(c, villa.estatus)}</dd></dl>}{villa.descripcion && <p className="pd-description">{villa.descripcion}</p>}</>}
+
+            {admin && <div className="pd-villa-danger"><button type="button" className="pd-delete-link" disabled={busy || deleting} onClick={() => { setDeleteError(''); setDeleteOpen(true); }}><Trash2 size={15} />{c.deleteVilla}</button></div>}
+          </div>
+
+          <div className="pd-team-col">
+            <div className="pd-team-participants-col">
+              <div className="pd-team-leads-section">
+                <h4 className="pd-team-section-title">{language === 'es' ? 'Encargados' : 'Leads'}</h4>
+                {admin ? <div className="pd-leads-grid">{[{ label: c.integrator, value: integrator, set: setIntegrator, options: integratorOptions }, { label: c.technician, value: technician, set: setTechnician, options: technicianOptions }].map(({ label, value, set, options }) => <label key={label}>{label}<AppSelect aria-label={label} value={value} disabled={busy} onChange={event => set(event.target.value)}><option value="">{c.unassigned}</option>{options.map(p => <option key={p.id} value={p.id}>{personName(p)} · {getRoleLabel(p.rol || '', t)}</option>)}{value && !options.some(p => p.id === value) && <option value={value}>{labelFor(value)}</option>}</AppSelect></label>)}</div>
+                  : <dl className="pd-leads pd-leads-grid"><div><dt>{c.integrator}</dt><dd>{labelFor(integrator)}</dd></div><div><dt>{c.technician}</dt><dd>{labelFor(technician)}</dd></div></dl>}
+              </div>
+
+              <div className="pd-participants-section">
+                <h4 className="pd-team-section-title pd-participants-heading">
+                  <span>{c.participants}</span>
+                  <span className="pd-participants-badge">{participants.length}</span>
+                </h4>
+                {participants.length ? participants.map(id => {
+                  const person = data.staff.find(p => p.id === id);
+                  const isFullAccessRole = person?.rol === 'admin' || person?.rol === 'supervisor_instalacion';
+                  return (
+                    <div className="pd-person" key={id}>
+                      <div className="pd-person-info">
+                        <strong>{labelFor(id)}</strong>
+                        <span>{getRoleLabel(person?.rol || '', t)}</span>
+                      </div>
+                      <div className="pd-person-actions">
+                        {isFullAccessRole ? (
+                          <span className="pd-total-access-badge">{t('Acceso total')}</span>
+                        ) : admin ? (
+                          <select
+                            className="pd-access-select"
+                            value={participantAccess[id] || 'mis_tareas'}
+                            disabled={busy}
+                            onChange={(e) => setParticipantAccess(prev => ({ ...prev, [id]: e.target.value as any }))}
+                            aria-label={`${t('Nivel de acceso')} ${labelFor(id)}`}
+                          >
+                            <option value="mis_tareas">{t('Mis tareas')}</option>
+                            <option value="todas_las_tareas">{t('Todas las tareas de la villa')}</option>
+                          </select>
+                        ) : (
+                          <span className="pd-access-badge">
+                            {(participantAccess[id] || 'mis_tareas') === 'todas_las_tareas' ? t('Todas las tareas de la villa') : t('Mis tareas')}
+                          </span>
+                        )}
+                        {admin && (
+                          <button
+                            type="button"
+                            className="pd-remove-btn"
+                            aria-label={`${c.remove}: ${labelFor(id)}`}
+                            disabled={busy}
+                            onClick={() => {
+                              setParticipants(previous => previous.filter(member => member !== id));
+                              setParticipantAccess(prev => { const n = { ...prev }; delete n[id]; return n; });
+                            }}
+                          >
+                            <X size={15} />
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  );
+                }) : <p className="pd-muted">{c.noParticipants}</p>}
+                {admin && (
+                  <div className="pd-add-person">
+                    <div className="pd-add-row">
+                      <AppSelect aria-label={c.addParticipant} value={personId} disabled={busy} onChange={event => setPersonId(event.target.value)}>
+                        <option value="">{c.addParticipant}</option>
+                        {available.map(p => <option key={p.id} value={p.id}>{personName(p)}</option>)}
+                      </AppSelect>
+                      <button
+                        type="button"
+                        className="pd-primary"
+                        disabled={busy || !personId || !available.some(p => p.id === personId)}
+                        onClick={() => {
+                          setParticipants(previous => [...previous, personId]);
+                          setParticipantAccess(prev => ({ ...prev, [personId]: 'mis_tareas' }));
+                          setPersonId('');
+                        }}
+                      >
+                        <Plus size={16} aria-hidden="true" />
+                        <span>{c.add}</span>
+                      </button>
+                    </div>
+                  </div>
+                )}
+                <p className="pd-muted pd-help">{c.inheritedHelp}</p>
+              </div>
+            </div>
+            {admin && <div className="pd-team-actions"><button type="submit" className="pd-primary" disabled={!dirty || busy || !villaName.trim()}>{busy ? c.saving : c.save}</button></div>}
+          </div>
+        </div>
       </section>}
       {activeTab === 'location' && <section id="villa-panel-location" role="tabpanel" aria-labelledby="villa-tab-location" className="pd-tab-panel pd-geofence">
-        <div className="pd-geofence-heading"><MapPin size={17} /><div><h3>{c.geofence}</h3><p className="pd-muted pd-help">{c.geofenceHelp}</p></div></div>
         <VillaGeofenceMap
           latitude={latitude}
           longitude={longitude}
@@ -253,82 +622,11 @@ function VillaTeam({ villa, data, admin, c, close, saved, deleted, onDirty }: { 
           </div>
         </> : latitude && longitude ? <dl className="pd-leads"><dt>{c.coordinates}</dt><dd>{latitude}, {longitude}</dd><dt>{c.geofenceRadius}</dt><dd>{radiusMeters} m</dd></dl> : null}
       </section>}
-      {activeTab === 'participants' && <section id="villa-panel-participants" role="tabpanel" aria-labelledby="villa-tab-participants" className="pd-tab-panel pd-participants"><h3>{c.participants} <span>{participants.length}</span></h3>
-        {participants.length ? participants.map(id => {
-          const person = data.staff.find(p => p.id === id);
-          const isFullAccessRole = person?.rol === 'admin' || person?.rol === 'supervisor_instalacion';
-          return (
-            <div className="pd-person" key={id}>
-              <div className="pd-person-info">
-                <strong>{labelFor(id)}</strong>
-                <span>{getRoleLabel(person?.rol || '', t)}</span>
-              </div>
-              <div className="pd-person-actions">
-                {isFullAccessRole ? (
-                  <span className="pd-total-access-badge">{t('Acceso total')}</span>
-                ) : admin ? (
-                  <select
-                    className="pd-access-select"
-                    value={participantAccess[id] || 'mis_tareas'}
-                    disabled={busy}
-                    onChange={(e) => setParticipantAccess(prev => ({ ...prev, [id]: e.target.value as any }))}
-                    aria-label={`${t('Nivel de acceso')} ${labelFor(id)}`}
-                  >
-                    <option value="mis_tareas">{t('Mis tareas')}</option>
-                    <option value="todas_las_tareas">{t('Todas las tareas de la villa')}</option>
-                  </select>
-                ) : (
-                  <span className="pd-access-badge">
-                    {(participantAccess[id] || 'mis_tareas') === 'todas_las_tareas' ? t('Todas las tareas de la villa') : t('Mis tareas')}
-                  </span>
-                )}
-                {admin && (
-                  <button
-                    type="button"
-                    className="pd-remove-btn"
-                    aria-label={`${c.remove}: ${labelFor(id)}`}
-                    disabled={busy}
-                    onClick={() => {
-                      setParticipants(previous => previous.filter(member => member !== id));
-                      setParticipantAccess(prev => { const n = { ...prev }; delete n[id]; return n; });
-                    }}
-                  >
-                    <X size={15} />
-                  </button>
-                )}
-              </div>
-            </div>
-          );
-        }) : <p className="pd-muted">{c.noParticipants}</p>}
-        {admin && (
-          <div className="pd-add-person">
-            <div className="pd-add-row">
-              <AppSelect aria-label={c.addParticipant} value={personId} disabled={busy} onChange={event => setPersonId(event.target.value)}>
-                <option value="">{c.addParticipant}</option>
-                {available.map(p => <option key={p.id} value={p.id}>{personName(p)}</option>)}
-              </AppSelect>
-              <button
-                type="button"
-                className="pd-primary"
-                disabled={busy || !personId || !available.some(p => p.id === personId)}
-                onClick={() => {
-                  setParticipants(previous => [...previous, personId]);
-                  setParticipantAccess(prev => ({ ...prev, [personId]: 'mis_tareas' }));
-                  setPersonId('');
-                }}
-              >
-                <Plus size={16} aria-hidden="true" />
-                <span>{c.add}</span>
-              </button>
-            </div>
-          </div>
-        )}
-        <p className="pd-muted pd-help">{c.inheritedHelp}</p>
-      </section>}
       {error && <p role="alert" className="pd-error">{error}<button type="button" className="pd-text-button" disabled={busy} onClick={() => { if (window.confirm(c.unsaved)) { onDirty(false); void saved(); } }}>{c.reload}</button></p>}
       <p role="status" className="pd-notice">{notice}</p>
-      {admin && <footer><button type="submit" className="pd-primary" disabled={!dirty || busy || !villaName.trim()}>{busy ? c.saving : c.save}</button></footer>}
+      {admin && activeTab !== 'team' && <footer><button type="submit" className="pd-primary" disabled={!dirty || busy || !villaName.trim()}>{busy ? c.saving : c.save}</button></footer>}
     </form>
+    )}
     {deleteOpen && <DeleteVillaDialog villa={villa} c={c} busy={deleting} error={deleteError} close={() => { if (!deleting) setDeleteOpen(false); }} confirm={() => void removeVilla()} />}
   </aside>;
 }
@@ -630,8 +928,8 @@ export function ProjectDirectoryView() {
   const [notice, setNotice] = useState(''); const [actionError, setActionError] = useState(''); const [editorVersion, setEditorVersion] = useState(0);
   const [deletingDevelopmentId, setDeletingDevelopmentId] = useState('');
   const [deleteTarget, setDeleteTarget] = useState<Development | null>(null); const [deleteError, setDeleteError] = useState('');
-  const [statusFilters, setStatusFilters] = useState<ProjectVilla['estatus'][]>([]);
-  const [creation, setCreation] = useState<'development' | 'villa' | null>(null); const [access, setAccess] = useState<'global' | 'development' | null>(null);
+  const [creation, setCreation] = useState<'development' | 'villa' | 'prospect' | null>(null); const [access, setAccess] = useState<'global' | 'development' | null>(null);
+  const [prospectsFolderOpen, setProspectsFolderOpen] = useState(false);
   const [sortColumn, setSortColumn] = useState<DirectoryColumnKey | null>(null);
   const [sortOrder, setSortOrder] = useState<'asc' | 'desc'>('asc');
   const [columnFilters, setColumnFilters] = useState<Partial<Record<DirectoryColumnKey, Set<string>>>>({});
@@ -665,13 +963,13 @@ export function ProjectDirectoryView() {
     setSortColumn(null);
     setActiveMenuCol(null);
     setMenuAnchorEl(null);
+    setProspectsFolderOpen(false);
   }, [developmentId]);
   const development = data.developments.find(d => d.id === developmentId);
-  const selectedVilla = data.villas.find(v => v.id === villaId && v.desarrollo_id === development?.id && (!statusFilters.length || statusFilters.includes(v.estatus)));
-  const visibleByStatus = useMemo(() => statusFilters.length ? data.villas.filter(v => statusFilters.includes(v.estatus)) : data.villas, [data.villas, statusFilters]);
+  const selectedVilla = data.villas.find(v => v.id === villaId && v.desarrollo_id === development?.id);
   const staffNames = useMemo(() => new Map(data.staff.map(person => [person.id, person.nombre])), [data.staff]);
   const normalizedDirectoryQuery = normalize(directorySearchQuery);
-  const matchingVillas = useMemo(() => visibleByStatus.filter(villa => !normalizedDirectoryQuery || normalize(`${villa.villa} ${villa.numero_proyecto || ''} ${villa.cliente || ''}`).includes(normalizedDirectoryQuery)), [visibleByStatus, normalizedDirectoryQuery]);
+  const matchingVillas = useMemo(() => data.villas.filter(villa => !normalizedDirectoryQuery || normalize(`${villa.villa} ${villa.numero_proyecto || ''} ${villa.cliente || ''}`).includes(normalizedDirectoryQuery)), [data.villas, normalizedDirectoryQuery]);
   const matchingDevelopmentIds = useMemo(() => new Set(matchingVillas.map(villa => villa.desarrollo_id)), [matchingVillas]);
   const developments = useMemo(() => data.developments.filter(item => !normalizedDirectoryQuery || matchingDevelopmentIds.has(item.id)), [data.developments, normalizedDirectoryQuery, matchingDevelopmentIds]);
   useEffect(() => {
@@ -741,10 +1039,66 @@ export function ProjectDirectoryView() {
     return list;
   }, [matchingVillas, development?.id, columnFilters, sortColumn, sortOrder, getColumnValue, language]);
 
+  const regularVillas = useMemo(() => villas.filter(v => v.estatus !== 'prospecto'), [villas]);
+  const prospectVillas = useMemo(() => villas.filter(v => v.estatus === 'prospecto'), [villas]);
+  const isProspectsFolderOpen = prospectsFolderOpen;
+
+  const toggleProspectsFolder = () => {
+    setProspectsFolderOpen(prev => {
+      const next = !prev;
+      if (!next && prospectVillas.some(v => v.id === villaId)) {
+        if (canLeave()) {
+          setVillaId('');
+        }
+      }
+      return next;
+    });
+  };
+
+  const renderVillaRow = (villa: ProjectVilla, isInsideFolder = false) => (
+    <button
+      className={`pd-villa ${isInsideFolder ? 'pd-folder-villa' : ''} ${villa.id === villaId ? 'is-selected' : ''}`}
+      type="button"
+      key={villa.id}
+      aria-pressed={villa.id === villaId}
+      onClick={() => {
+        if (canLeave()) {
+          setVillaId(villa.id);
+          setDirectorySearchQuery('');
+          if (villa.estatus === 'prospecto') {
+            setProspectsFolderOpen(true);
+          }
+        }
+      }}
+    >
+      <span className="pd-villa-identity">
+        <strong>{villa.villa}</strong>
+        <span className="pd-villa-meta">
+          {villa.numero_proyecto && <span>{villa.numero_proyecto}</span>}
+          {villa.cliente && <span>{villa.cliente}</span>}
+          {!villa.numero_proyecto && !villa.cliente && villa.descripcion && (
+            <span>{villa.descripcion}</span>
+          )}
+        </span>
+      </span>
+      <span className="pd-villa-assignee">
+        <small>{c.integrator}</small>
+        <span>{staffNames.get(villa.integrador_id || '') || c.unassigned}</span>
+      </span>
+      <span className="pd-villa-assignee">
+        <small>{c.technician}</small>
+        <span>{staffNames.get(villa.tecnico_id || '') || c.unassigned}</span>
+      </span>
+      <span className="pd-villa-row-end">
+        <span className={`pd-status-badge is-${villa.estatus}`}>
+          {projectStatusLabel(c, villa.estatus)}
+        </span>
+        <ChevronRight size={17} />
+      </span>
+    </button>
+  );
+
   const counts = useMemo(() => { const map = new Map<string, number>(); for (const villa of matchingVillas) map.set(villa.desarrollo_id, (map.get(villa.desarrollo_id) || 0) + 1); return map; }, [matchingVillas]);
-  const toggleStatusFilter = (status: ProjectVilla['estatus']) => setStatusFilters(current => current.includes(status)
-    ? current.length === 1 ? current : current.filter(item => item !== status)
-    : PROJECT_STATUSES.filter(item => current.includes(item) || item === status));
 
   const renderColumnHeader = (colKey: DirectoryColumnKey, title: string) => {
     const isFiltered = Boolean(columnFilters[colKey]);
@@ -781,7 +1135,14 @@ export function ProjectDirectoryView() {
     );
   };
   const changed = async () => { resources.queries.invalidate('tasks'); await load(); };
-  const created = async (development: string, villa?: string) => { resources.queries.invalidate('tasks'); setDevelopmentId(development); setVillaId(villa || ''); setDirectorySearchQuery(''); await load(); };
+  const created = async (development: string, villa?: string, isProspect = false) => {
+    resources.queries.invalidate('tasks');
+    setDevelopmentId(development);
+    setVillaId(villa || '');
+    setDirectorySearchQuery('');
+    setProspectsFolderOpen(isProspect);
+    await load();
+  };
   const requestDevelopmentDeletion = () => {
     if (!development || deletingDevelopmentId) return;
     setActionError(''); setNotice('');
@@ -813,11 +1174,11 @@ export function ProjectDirectoryView() {
       <aside className="pd-developments" aria-label={c.developments}>
         <header><h2>{c.developments}</h2><button type="button" className="pd-icon" aria-label={c.reload} disabled={refreshing} onClick={() => { if (canLeave()) void load(); }}><RefreshCw size={17} className={refreshing ? 'animate-spin' : ''} /></button></header>
         {admin && <div className="pd-development-actions"><button className="pd-primary" type="button" onClick={() => { if (canLeave()) setCreation('development'); }}><Plus size={16} />{c.newDevelopment}</button></div>}
-        <div className="pd-development-list">{developments.map(d => <button key={d.id} type="button" aria-pressed={d.id === developmentId} className="pd-development" onClick={() => { if (canLeave()) { setDevelopmentId(d.id); setVillaId(''); setActionError(''); } }}><Building2 size={17} /><span>{d.nombre}</span><span className="pd-count">{counts.get(d.id) || 0}</span><ChevronRight size={15} /></button>)}{!developments.length && <p className="pd-empty">{data.developments.length ? c.emptySearch : c.emptyDevelopments}</p>}</div>
+        <div className="pd-development-list">{developments.map(d => <button key={d.id} type="button" aria-pressed={d.id === developmentId} className="pd-development" onClick={() => { if (canLeave()) { setDevelopmentId(d.id); setVillaId(''); setActionError(''); setProspectsFolderOpen(false); } }}>{d.id === developmentId ? <FolderOpen size={17} /> : <Folder size={17} />}<span>{d.nombre}</span><span className="pd-count">{counts.get(d.id) || 0}</span><ChevronRight size={15} /></button>)}{!developments.length && <p className="pd-empty">{data.developments.length ? c.emptySearch : c.emptyDevelopments}</p>}</div>
       </aside>
       <div className="pd-villas">
-        {development ? <><header><div><button type="button" className="pd-mobile-back" onClick={() => { if (canLeave()) { setDevelopmentId(''); setVillaId(''); } }}><ArrowLeft size={16} />{c.developments}</button><h2>{development.nombre}</h2><p className="pd-muted">{c.activeVillas} · {counts.get(development.id) || 0}</p></div>{admin && <div className="pd-header-actions"><button type="button" className="pd-icon" aria-label={c.developmentAccess} title={c.developmentAccess} disabled={Boolean(deletingDevelopmentId)} onClick={() => setAccess('development')}><Settings2 size={18} /></button><button type="button" className="pd-icon pd-danger-icon" aria-label={deletingDevelopmentId === development.id ? c.deletingDevelopment : c.deleteDevelopment} title={c.deleteDevelopment} disabled={Boolean(deletingDevelopmentId)} onClick={requestDevelopmentDeletion}>{deletingDevelopmentId === development.id ? <Loader2 size={18} className="animate-spin" /> : <Trash2 size={18} />}</button></div>}</header>
-          <div className="pd-villa-tools"><details className="pd-status-filter"><summary aria-label={c.filterStatus}><ListFilter size={16} /><span>{statusFilters.length === 0 ? c.allStatuses : statusFilters.length === 1 ? projectStatusLabel(c, statusFilters[0]) : `${statusFilters.length} ${c.statuses}`}</span><ChevronDown size={15} /></summary><div className="pd-status-menu" role="group" aria-label={c.filterStatus}>{PROJECT_STATUSES.map(status => { const checked = statusFilters.includes(status); return <label key={status} className={checked ? 'is-checked' : ''}><input type="checkbox" checked={checked} onChange={() => toggleStatusFilter(status)} /><span className="pd-check" aria-hidden="true">{checked ? <Check size={13} /> : null}</span><span>{projectStatusLabel(c, status)}</span></label>; })}<button type="button" className="pd-status-clear" disabled={!statusFilters.length} onClick={() => setStatusFilters([])}>{c.clearFilter}</button></div></details>{admin && <button className="pd-primary" type="button" onClick={() => { if (canLeave()) setCreation('villa'); }}><Plus size={16} />{c.newVilla}</button>}</div>
+        {development ? <><header><div><button type="button" className="pd-mobile-back" onClick={() => { if (canLeave()) { setDevelopmentId(''); setVillaId(''); } }}><ArrowLeft size={16} />{c.developments}</button><h2>{development.nombre}</h2><p className="pd-muted">{isProspectsFolderOpen ? `${c.prospectProjects} · ${prospectVillas.length}` : `${c.activeVillas} · ${regularVillas.length}`}</p></div>{admin && <div className="pd-header-actions"><button type="button" className="pd-button" aria-label={c.grantDevelopmentAccess} title={c.grantDevelopmentAccess} disabled={Boolean(deletingDevelopmentId)} onClick={() => setAccess('development')}><Users size={16} /><span>{c.grantDevelopmentAccess}</span></button><button type="button" className="pd-icon pd-danger-icon" aria-label={deletingDevelopmentId === development.id ? c.deletingDevelopment : c.deleteDevelopment} title={c.deleteDevelopment} disabled={Boolean(deletingDevelopmentId)} onClick={requestDevelopmentDeletion}>{deletingDevelopmentId === development.id ? <Loader2 size={18} className="animate-spin" /> : <Trash2 size={18} />}</button></div>}</header>
+          {admin && <div className="pd-villa-tools"><button className="pd-primary" type="button" onClick={() => { if (canLeave()) setCreation('villa'); }}><Plus size={16} />{c.newVilla}</button></div>}
           <div className="pd-villa-list">
             {developmentVillas.length > 0 && (
               <div className="pd-villa-list-head">
@@ -828,13 +1189,68 @@ export function ProjectDirectoryView() {
               </div>
             )}
             <div className="pd-villa-list-body">
-              {villas.map(villa => <button className={`pd-villa ${villa.id === villaId ? 'is-selected' : ''}`} type="button" key={villa.id} aria-pressed={villa.id === villaId} onClick={() => { if (canLeave()) { setVillaId(villa.id); setDirectorySearchQuery(''); } }}>
-                <span className="pd-villa-identity"><strong>{villa.villa}</strong><span className="pd-villa-meta">{villa.numero_proyecto && <span>{villa.numero_proyecto}</span>}{villa.cliente && <span>{villa.cliente}</span>}{!villa.numero_proyecto && !villa.cliente && villa.descripcion && <span>{villa.descripcion}</span>}</span></span>
-                <span className="pd-villa-assignee"><small>{c.integrator}</small><span>{staffNames.get(villa.integrador_id || '') || c.unassigned}</span></span>
-                <span className="pd-villa-assignee"><small>{c.technician}</small><span>{staffNames.get(villa.tecnico_id || '') || c.unassigned}</span></span>
-                <span className="pd-villa-row-end"><span className={`pd-status-badge is-${villa.estatus}`}>{projectStatusLabel(c, villa.estatus)}</span><ChevronRight size={17} /></span>
-              </button>)}
-              {!villas.length && <div className="pd-empty"><p>{directorySearchQuery ? c.emptySearch : c.emptyVillas}</p><p className="pd-muted pd-help">{c.viewInactive}</p></div>}
+              {/* Carpeta de Proyectos Prospectos */}
+              <div className="pd-prospects-folder">
+                <div
+                  role="button"
+                  tabIndex={0}
+                  className={`pd-folder-btn ${isProspectsFolderOpen ? 'is-open' : ''} ${prospectVillas.some(v => v.id === villaId) ? 'has-active-villa' : ''}`}
+                  onClick={toggleProspectsFolder}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      toggleProspectsFolder();
+                    }
+                  }}
+                  aria-expanded={isProspectsFolderOpen}
+                >
+                  <div className="pd-folder-left">
+                    <span className="pd-folder-icon">
+                      {isProspectsFolderOpen ? <FolderOpen size={18} /> : <Folder size={18} />}
+                    </span>
+                    <span className="pd-folder-name">{c.prospectProjects}</span>
+                    <span className="pd-folder-count">{prospectVillas.length}</span>
+                  </div>
+                  <div className="pd-folder-right">
+                    {admin && (
+                      <button
+                        type="button"
+                        className="pd-folder-new-btn"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          if (canLeave()) setCreation('prospect');
+                        }}
+                        title={c.newProspect}
+                      >
+                        <Plus size={13} />
+                        <span>{c.newProspect}</span>
+                      </button>
+                    )}
+                    {isProspectsFolderOpen ? <ChevronDown size={16} /> : <ChevronRight size={16} />}
+                  </div>
+                </div>
+                {isProspectsFolderOpen && (
+                  <div className="pd-folder-items">
+                    {prospectVillas.length === 0 ? (
+                      <div className="pd-folder-empty">
+                        <p>{c.emptyProspects}</p>
+                      </div>
+                    ) : (
+                      prospectVillas.map(villa => renderVillaRow(villa, true))
+                    )}
+                  </div>
+                )}
+              </div>
+
+              {/* Regular Villas: solo se muestran si la carpeta NO está abierta */}
+              {!isProspectsFolderOpen && regularVillas.map(villa => renderVillaRow(villa, false))}
+
+              {!isProspectsFolderOpen && !regularVillas.length && (
+                <div className="pd-empty">
+                  <p>{directorySearchQuery ? c.emptySearch : c.emptyVillas}</p>
+                  <p className="pd-muted pd-help">{c.viewInactive}</p>
+                </div>
+              )}
             </div>
           </div>
           {activeMenuCol && menuAnchorEl && (
@@ -875,11 +1291,11 @@ export function ProjectDirectoryView() {
               c={c}
             />
           )}
-        </> : <div className="pd-empty pd-select-empty"><Building2 size={28} /><p>{c.chooseDevelopment}</p></div>}
+        </> : <div className="pd-empty pd-select-empty"><Folder size={28} /><p>{c.chooseDevelopment}</p></div>}
       </div>
       {selectedVilla && <VillaTeam key={`${selectedVilla.id}:${selectedVilla.equipo_revision}:${editorVersion}`} villa={selectedVilla} data={data} admin={admin} c={c} close={() => { if (canLeave()) setVillaId(''); }} saved={async () => { await changed(); setNotice(c.saved); }} deleted={async () => { setVillaId(''); await changed(); setNotice(c.villaDeleted); }} onDirty={setDirty} />}
     </div>
-    {creation && admin && <CreateLocation c={c} development={creation === 'villa' ? development : undefined} close={() => setCreation(null)} created={created} />}
+    {creation && admin && <CreateLocation c={c} development={creation === 'development' ? undefined : development} defaultStatus={creation === 'prospect' ? 'prospecto' : 'activo'} close={() => setCreation(null)} created={(devId, vId) => created(devId, vId, creation === 'prospect')} />}
     {access && admin && <AccessSettings c={c} development={access === 'development' ? development : undefined} data={data} close={() => setAccess(null)} changed={changed} />}
     {deleteTarget && admin && <DeleteDevelopmentDialog development={deleteTarget} c={c} busy={deletingDevelopmentId === deleteTarget.id} error={deleteError} close={() => { if (!deletingDevelopmentId) { setDeleteTarget(null); setDeleteError(''); } }} confirm={() => void removeDevelopment()} />}
   </section>;

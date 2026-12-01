@@ -4,6 +4,7 @@ import { useTranslation } from '../../context/LanguageContext';
 import React, { useState, useEffect, useLayoutEffect, useRef, useCallback } from 'react';
 import {
   Pin, PinOff, X,
+  Archive,
   Users,
   ArrowLeft,
   MoreVertical,
@@ -36,6 +37,8 @@ interface ChatConversationProps {
   currentUserId: string;
   currentUserName: string;
   isGlobalAdmin: boolean;
+  isSystemAdmin?: boolean;
+  onToggleArchive?: () => void;
   onBack: () => void;
   onOpenInfo: () => void;
   onGroupChanged: () => void;
@@ -46,6 +49,8 @@ export const ChatConversation: React.FC<ChatConversationProps> = ({
   currentUserId,
   currentUserName,
   isGlobalAdmin,
+  isSystemAdmin = false,
+  onToggleArchive,
   onBack,
   onOpenInfo,
   onGroupChanged,
@@ -140,9 +145,8 @@ export const ChatConversation: React.FC<ChatConversationProps> = ({
         const message = messagesRef.current.find(message => message.id === row.mensaje_id || message.reacciones?.some(reaction => reaction.id === row.id));
         if (message) void queue.request(message.id).catch(report);
       })
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'chat_pins' }, (payload) => {
-        const row = payload.eventType === 'DELETE' ? payload.old : payload.new;
-        if (row.grupo_id === group.id || pinsRef.current.some(pin => pin.mensaje_id === row.mensaje_id)) reload();
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'chat_pins', filter: `grupo_id=eq.${group.id}` }, () => {
+        reload();
       })
       .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'chat_grupos', filter: `id=eq.${group.id}` }, onGroupChanged)
       .subscribe();
@@ -151,8 +155,42 @@ export const ChatConversation: React.FC<ChatConversationProps> = ({
 
   const handleToggleReaction = async (messageId: string, emoji: string) => {
     setActionError('');
-    try { await toggleChatReaction(messageId, currentUserId, emoji); if (activeGroupRef.current === group.id) await messageQueue.current?.request(messageId); }
-    catch { setActionError(t('No se pudo guardar la reacción. Intenta de nuevo.')); }
+    const target = messagesRef.current.find((m) => m.id === messageId);
+    const hadReaction = Boolean(
+      target?.reacciones?.some((r) => r.profile_id === currentUserId && r.emoji === emoji)
+    );
+    const applyOptimisticReaction = (remove: boolean) => {
+      setMessages((prev) =>
+        prev.map((m) => {
+          if (m.id !== messageId) return m;
+          const current = m.reacciones || [];
+          const next = remove
+            ? current.filter((r) => !(r.profile_id === currentUserId && r.emoji === emoji))
+            : current.some((r) => r.profile_id === currentUserId && r.emoji === emoji)
+              ? current
+              : [
+                  ...current,
+                  {
+                    id: `optimistic-${messageId}-${emoji}-${Date.now()}`,
+                    mensaje_id: messageId,
+                    profile_id: currentUserId,
+                    emoji,
+                    created_at: new Date().toISOString(),
+                  },
+                ];
+          return { ...m, reacciones: next };
+        })
+      );
+    };
+
+    applyOptimisticReaction(hadReaction);
+    try {
+      await toggleChatReaction(messageId, currentUserId, emoji);
+      if (activeGroupRef.current === group.id) await messageQueue.current?.request(messageId);
+    } catch {
+      if (activeGroupRef.current === group.id) applyOptimisticReaction(!hadReaction);
+      setActionError(t('No se pudo guardar la reacción. Intenta de nuevo.'));
+    }
   };
   const handlePin = async (message: ChatMessage) => {
     setActionError('');
@@ -304,6 +342,23 @@ export const ChatConversation: React.FC<ChatConversationProps> = ({
         </div>
       </div>
 
+      {group.archivado ? (
+        <div className="flex items-center justify-between gap-2 border-b border-amber-200 bg-amber-50/90 px-4 py-2 text-xs text-amber-800 sm:px-6">
+          <div className="flex items-center gap-2">
+            <Archive size={14} className="shrink-0" />
+            <span className="font-medium">{t("Este chat está archivado por administración.")}</span>
+          </div>
+          {isSystemAdmin && onToggleArchive ? (
+            <button
+              type="button"
+              onClick={onToggleArchive}
+              className="rounded-md bg-white px-2.5 py-1 text-[11px] font-semibold text-amber-900 border border-amber-200 hover:bg-amber-100 cursor-pointer"
+            >
+              {t("Desarchivar chat")}
+            </button>
+          ) : null}
+        </div>
+      ) : null}
       {pins.length > 0 && <div className="border-b border-slate-200 bg-white px-4 py-2 sm:px-6">
         <button type="button" onClick={() => setShowPins(!showPins)} aria-expanded={showPins} className="flex w-full items-center gap-2 text-left text-xs text-slate-600">
           <Pin size={15} className="shrink-0 text-brand-500" /><span className="font-semibold">{t('Mensajes fijados')}</span><span className="text-slate-400">{pins.length}</span>
@@ -320,7 +375,7 @@ export const ChatConversation: React.FC<ChatConversationProps> = ({
       {/* 2. Messages Scroll Area */}
       <div
         ref={chatContainerRef}
-        className="flex-1 overflow-y-auto p-4 sm:p-6 space-y-2"
+        className="flex-1 overflow-y-auto px-4 pt-4 pb-2 sm:px-6 sm:pt-5 sm:pb-2 space-y-2"
       >
         {loading ? (
           <div className="flex flex-col items-center justify-center h-full gap-2 text-slate-400">

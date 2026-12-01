@@ -9,8 +9,7 @@ import {
   RotateCcw,
   Camera,
   ExternalLink,
-  User,
-  MapPin,
+  CornerDownRight,
 } from 'lucide-react-native';
 import { supabase } from '@/lib/supabase';
 import { ChatPalette as P } from '@/constants/Theme';
@@ -96,7 +95,7 @@ export function ChatSystemMessage({
     );
   }
 
-  // Action status resolution
+  const isPhase = meta?.action === 'fase';
   const isSubtask = meta?.action === 'subtarea' || Boolean(subtaskTitle);
   const isSubtaskReopened =
     isSubtask &&
@@ -121,52 +120,47 @@ export function ChatSystemMessage({
     label: tr('Pendiente'),
     icon: <Clock size={12} color="#64748B" />,
     badgeBg: '#F1F5F9',
-    badgeBorder: '#E2E8F0',
     badgeColor: '#475569',
-    accentColor: '#94A3B8',
   };
 
   if (isSubtaskReopened) {
     statusConfig = {
       label: tr('Subtarea reabierta'),
-      icon: <RotateCcw size={11} color="#B45309" />,
+      icon: <RotateCcw size={11.5} color="#B45309" />,
       badgeBg: '#FEF3C7',
-      badgeBorder: '#FDE68A',
       badgeColor: '#B45309',
-      accentColor: '#F59E0B',
     };
   } else if (isSubtaskCompleted) {
     statusConfig = {
       label: tr('Subtarea completada'),
       icon: <CheckCircle2 size={12} color="#047857" />,
       badgeBg: '#ECFDF5',
-      badgeBorder: '#A7F3D0',
       badgeColor: '#047857',
-      accentColor: '#10B981',
     };
   } else if (isTaskCompleted) {
     statusConfig = {
-      label: tr('Completada'),
+      label: isPhase
+        ? language === 'en'
+          ? 'Phase completed'
+          : 'Fase completada'
+        : tr('Completada'),
       icon: <CheckCircle2 size={12} color="#047857" />,
       badgeBg: '#ECFDF5',
-      badgeBorder: '#A7F3D0',
       badgeColor: '#047857',
-      accentColor: '#10B981',
     };
   } else if (isTaskInProgress) {
     statusConfig = {
       label: tr('En Proceso'),
       icon: <Play size={10} color="#C2410C" fill="#C2410C" />,
       badgeBg: '#FFF7ED',
-      badgeBorder: '#FED7AA',
       badgeColor: '#C2410C',
-      accentColor: '#F97316',
     };
   }
 
-  const villaLabel = meta?.villa
-    ? `${meta.desarrollo ? `${meta.desarrollo} · ` : ''}${meta.villa}`
-    : null;
+  const dateFormatted = new Date(message.created_at).toLocaleDateString(
+    language === 'es' ? 'es-MX' : 'en-US',
+    { day: 'numeric', month: 'short' }
+  );
 
   const timeFormatted = new Date(message.created_at).toLocaleTimeString(
     language === 'es' ? 'es-MX' : 'en-US',
@@ -179,37 +173,19 @@ export function ChatSystemMessage({
 
   return (
     <View style={styles.container}>
-      <View
-        style={[
-          styles.card,
-          { borderLeftColor: statusConfig.accentColor, borderLeftWidth: 3.5 },
-        ]}
-      >
-        {/* Header: Action Status Badge & Timestamp */}
+      <View style={styles.card}>
+        {/* Header: Google-style pill status & timestamp */}
         <View style={styles.header}>
-          <View
-            style={[
-              styles.statusBadge,
-              {
-                backgroundColor: statusConfig.badgeBg,
-                borderColor: statusConfig.badgeBorder,
-              },
-            ]}
-          >
+          <View style={[styles.statusBadge, { backgroundColor: statusConfig.badgeBg }]}>
             {statusConfig.icon}
-            <Text
-              style={[
-                styles.statusBadgeText,
-                { color: statusConfig.badgeColor },
-              ]}
-            >
+            <Text style={[styles.statusBadgeText, { color: statusConfig.badgeColor }]}>
               {statusConfig.label}
             </Text>
           </View>
           <Text style={styles.timeText}>{timeFormatted}</Text>
         </View>
 
-        {/* Task / Stage info */}
+        {/* Task / Phase & Subtask */}
         <View style={styles.contentBlock}>
           {taskTitle ? (
             <Text style={styles.taskTitle} numberOfLines={2}>
@@ -223,7 +199,7 @@ export function ChatSystemMessage({
 
           {subtaskTitle ? (
             <View style={styles.subtaskRow}>
-              <Text style={styles.subtaskArrow}>↳</Text>
+              <CornerDownRight size={13} color="#64748B" style={styles.subtaskIcon} />
               <Text style={styles.subtaskTitle} numberOfLines={2}>
                 {subtaskTitle}
               </Text>
@@ -231,34 +207,17 @@ export function ChatSystemMessage({
           ) : null}
         </View>
 
-        {/* Metadata row: User & Villa */}
-        {actorName || villaLabel ? (
-          <View style={styles.metaRow}>
-            {actorName ? (
-              <View style={styles.actorItem}>
-                <User size={11} color="#64748B" />
-                <Text style={styles.actorText} numberOfLines={1}>
-                  {actorName}
-                </Text>
-              </View>
-            ) : null}
+        {/* Assignee & date stacked */}
+        <View style={styles.metaStack}>
+          <Text style={styles.metaText} numberOfLines={1}>
+            {actorName || tr('Colaborador')}
+          </Text>
+          <Text style={styles.dateMetaText} numberOfLines={1}>
+            {dateFormatted}
+          </Text>
+        </View>
 
-            {actorName && villaLabel ? (
-              <Text style={styles.metaDot}>·</Text>
-            ) : null}
-
-            {villaLabel ? (
-              <View style={styles.villaBadge}>
-                <MapPin size={10} color="#EA580C" />
-                <Text style={styles.villaText} numberOfLines={1}>
-                  {villaLabel}
-                </Text>
-              </View>
-            ) : null}
-          </View>
-        ) : null}
-
-        {/* Optional Comment */}
+        {/* Optional Comment (flat surface without heavy side stripe) */}
         {cleanComment ? (
           <View style={styles.commentBox}>
             <Text style={styles.commentText}>{cleanComment}</Text>
@@ -271,36 +230,31 @@ export function ChatSystemMessage({
             onPress={() => onImage?.(evidenceUrl)}
             style={({ pressed }) => [
               styles.evidenceButton,
-              pressed && { opacity: 0.85 },
+              pressed && { backgroundColor: '#F1F5F9' },
             ]}
           >
             <Image source={{ uri: evidenceUrl }} style={styles.evidenceImage} />
             <View style={styles.evidenceInfo}>
               <View style={styles.evidenceLabelRow}>
                 <Camera size={13} color={P.accent} />
-                <Text style={styles.evidenceLabel}>
-                  {tr('Ver foto de evidencia')}
-                </Text>
+                <Text style={styles.evidenceLabel}>{tr('Ver foto de evidencia')}</Text>
               </View>
-              <Text style={styles.evidenceSubtext} numberOfLines={1}>
-                {subtaskTitle || taskTitle || tr('Evidencia')}
-              </Text>
             </View>
           </Pressable>
         ) : null}
 
-        {/* View Task Detail Link */}
+        {/* Clean borderless text action */}
         {meta?.task_id ? (
           <View style={styles.footerRow}>
             <Pressable
               onPress={() => router.push(`/task/${meta.task_id}`)}
               style={({ pressed }) => [
                 styles.taskLinkButton,
-                pressed && { opacity: 0.75, backgroundColor: '#FED7AA' },
+                pressed && { backgroundColor: '#FFF7ED' },
               ]}
             >
               <Text style={styles.taskLinkText}>{tr('Ver tarea')}</Text>
-              <ExternalLink size={11} color={P.accent} />
+              <ExternalLink size={11.5} color={P.accent} />
             </Pressable>
           </View>
         ) : null}
@@ -322,16 +276,15 @@ const styles = StyleSheet.create({
     backgroundColor: '#FFFFFF',
     borderWidth: 1,
     borderColor: '#E2E8F0',
-    borderRadius: 14,
-    paddingHorizontal: 13,
-    paddingTop: 11,
-    paddingBottom: 11,
+    borderRadius: 16,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
     gap: 8,
     shadowColor: '#0F172A',
-    shadowOffset: { width: 0, height: 1.5 },
-    shadowOpacity: 0.04,
-    shadowRadius: 5,
-    elevation: 2,
+    shadowOffset: { width: 0, height: 1 },
+    shadowOpacity: 0.03,
+    shadowRadius: 4,
+    elevation: 1,
   },
   header: {
     flexDirection: 'row',
@@ -343,102 +296,69 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 5,
-    paddingHorizontal: 7.5,
-    paddingVertical: 3,
-    borderRadius: 6,
-    borderWidth: 1,
+    paddingHorizontal: 9,
+    paddingVertical: 3.5,
+    borderRadius: 9999,
   },
   statusBadgeText: {
     fontFamily: 'Outfit_600SemiBold',
-    fontSize: 10.5,
-    letterSpacing: 0.2,
+    fontSize: 11,
+    letterSpacing: 0.1,
   },
   timeText: {
     fontFamily: 'Outfit_400Regular',
-    fontSize: 10.5,
+    fontSize: 11,
     color: '#94A3B8',
   },
   contentBlock: {
-    gap: 2.5,
+    gap: 3,
   },
   taskTitle: {
     fontFamily: 'Outfit_600SemiBold',
-    fontSize: 14,
-    lineHeight: 19,
+    fontSize: 14.5,
+    lineHeight: 20,
     color: '#0F172A',
   },
   subtaskRow: {
     flexDirection: 'row',
     alignItems: 'flex-start',
-    gap: 4,
+    gap: 6,
     marginTop: 1,
   },
-  subtaskArrow: {
-    fontFamily: 'Outfit_600SemiBold',
-    fontSize: 12,
-    lineHeight: 17,
-    color: P.accent,
+  subtaskIcon: {
+    marginTop: 2.5,
   },
   subtaskTitle: {
     flex: 1,
     fontFamily: 'Outfit_500Medium',
-    fontSize: 12.5,
-    lineHeight: 17,
-    color: '#334155',
-  },
-  metaRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    flexWrap: 'wrap',
-    gap: 6,
-    marginTop: 1,
-  },
-  actorItem: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 3.5,
-  },
-  actorText: {
-    fontFamily: 'Outfit_500Medium',
-    fontSize: 11,
-    color: '#64748B',
-  },
-  metaDot: {
-    fontSize: 11,
-    color: '#CBD5E1',
-  },
-  villaBadge: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 3,
-    backgroundColor: '#F8FAFC',
-    borderWidth: 1,
-    borderColor: '#E2E8F0',
-    borderRadius: 5,
-    paddingHorizontal: 5,
-    paddingVertical: 1.5,
-  },
-  villaText: {
-    fontFamily: 'Outfit_600SemiBold',
-    fontSize: 10,
+    fontSize: 13,
+    lineHeight: 18,
     color: '#475569',
   },
+  metaStack: {
+    gap: 1,
+  },
+  metaText: {
+    fontFamily: 'Outfit_500Medium',
+    fontSize: 11.5,
+    color: '#475569',
+  },
+  dateMetaText: {
+    fontFamily: 'Outfit_400Regular',
+    fontSize: 11,
+    color: '#94A3B8',
+  },
   commentBox: {
-    borderLeftWidth: 2.5,
-    borderLeftColor: P.accent,
     backgroundColor: '#F8FAFC',
-    borderRadius: 6,
-    paddingHorizontal: 9,
-    paddingVertical: 6,
-    borderWidth: 1,
-    borderColor: '#F1F5F9',
+    borderRadius: 10,
+    paddingHorizontal: 11,
+    paddingVertical: 8,
   },
   commentText: {
     fontFamily: 'Outfit_400Regular',
-    fontSize: 12,
-    lineHeight: 17,
+    fontSize: 12.5,
+    lineHeight: 17.5,
     color: '#334155',
-    fontStyle: 'italic',
   },
   evidenceButton: {
     flexDirection: 'row',
@@ -446,63 +366,50 @@ const styles = StyleSheet.create({
     backgroundColor: '#F8FAFC',
     borderWidth: 1,
     borderColor: '#E2E8F0',
-    borderRadius: 10,
+    borderRadius: 12,
     padding: 6,
-    gap: 8,
+    gap: 10,
   },
   evidenceImage: {
-    width: 48,
-    height: 48,
+    width: 40,
+    height: 40,
     borderRadius: 8,
     backgroundColor: '#E2E8F0',
   },
   evidenceInfo: {
     flex: 1,
-    gap: 2,
+    justifyContent: 'center',
   },
   evidenceLabelRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 4,
+    gap: 5,
   },
   evidenceLabel: {
     fontFamily: 'Outfit_600SemiBold',
-    fontSize: 12,
+    fontSize: 12.5,
     color: P.accent,
-  },
-  evidenceSubtext: {
-    fontFamily: 'Outfit_400Regular',
-    fontSize: 10,
-    color: '#64748B',
   },
   footerRow: {
     flexDirection: 'row',
     justifyContent: 'flex-end',
-    borderTopWidth: 1,
-    borderTopColor: '#F1F5F9',
-    paddingTop: 6,
-    marginTop: 2,
+    marginTop: 1,
   },
   taskLinkButton: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
-    paddingVertical: 3.5,
+    paddingVertical: 4,
     paddingHorizontal: 8,
-    backgroundColor: '#FFF7ED',
-    borderWidth: 1,
-    borderColor: '#FFEDD5',
-    borderRadius: 6,
+    borderRadius: 9999,
   },
   taskLinkText: {
     fontFamily: 'Outfit_600SemiBold',
-    fontSize: 11,
+    fontSize: 12,
     color: P.accent,
   },
   genericBadge: {
     backgroundColor: '#F1F5F9',
-    borderWidth: 1,
-    borderColor: '#E2E8F0',
     borderRadius: 9999,
     paddingHorizontal: 12,
     paddingVertical: 4,

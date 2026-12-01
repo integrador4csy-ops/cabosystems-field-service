@@ -12,7 +12,7 @@ export type UserRole =
   | 'aux_operaciones';
 
 export type TaskStatus = 'pendiente' | 'en_proceso' | 'completada';
-export type ProjectStatus = 'activo' | 'pausado' | 'en_conciliacion' | 'finalizado';
+export type ProjectStatus = 'activo' | 'pausado' | 'en_conciliacion' | 'finalizado' | 'prospecto';
 export type CheckInType = 'check_in' | 'check_out';
 export type Prioridad = 'baja' | 'media' | 'alta';
 export type PendienteStatus = 'pendiente' | 'en_proceso' | 'resuelta';
@@ -51,6 +51,8 @@ export interface Project {
   desarrollo: string;
   villa: string;
   unidad?: string;
+  numero_proyecto?: string | null;
+  cliente?: string | null;
   descripcion: string | null;
   estatus: ProjectStatus;
   latitud?: number | null;
@@ -59,9 +61,26 @@ export interface Project {
   created_at: string;
 }
 
-export interface Task {
+export interface ProyectoRecurso {
   id: string;
   proyecto_id: string;
+  titulo: string;
+  contenido: string;
+  archivo_path?: string | null;
+  archivo_nombre?: string | null;
+  archivo_tipo?: string | null;
+  archivo_url?: string | null;
+  orden: number;
+  created_by?: string | null;
+  created_at?: string;
+  updated_at?: string;
+}
+
+export interface Task {
+  id: string;
+  proyecto_id: string | null;
+  es_general?: boolean;
+  fase_id?: string | null;
   asignado_a: string | null;
   titulo: string;
   descripcion: string | null;
@@ -69,6 +88,7 @@ export interface Task {
   prioridad: Prioridad;
   prioridad_orden?: number;
   fecha_programada?: string | null;
+  hora_programada?: string | null;
   created_at: string;
 }
 
@@ -139,6 +159,11 @@ export interface ChatGroup {
   creado_por: string;
   solo_multimedia: boolean;
   proyecto_id?: string | null;
+  archivado?: boolean;
+  archivado_at?: string | null;
+  archivado_por?: string | null;
+  is_pinned?: boolean;
+  pinned_at?: string | null;
   created_at: string;
   // Campos computados / joins
   proyecto?: {
@@ -190,7 +215,7 @@ export interface ChatReaction {
   profile_id: string;
   emoji: string;
   created_at: string;
-  profiles?: { nombre: string } | null;
+  profiles?: { nombre: string; avatar_url?: string | null } | null;
 }
 
 export interface ChatSticker {

@@ -9,14 +9,14 @@ import { TaskWorkspace } from './TaskWorkspace';
 import { useSectionResources, type SectionResources } from '../../context/SectionResources';
 
 async function taskSnapshot() {
-  const [projects, tasks, staff, grants] = await Promise.all([getProjects(), getTasksByProject(), getAssignableStaff(), getUserTaskAccessGrants()]);
+  const [projects, tasks, staff, grants] = await Promise.all([getProjects(), getTasksByProject(undefined, undefined, 'villa'), getAssignableStaff(), getUserTaskAccessGrants()]);
   const fullTaskProjectIds = resolveFullTaskProjectIds(projects, grants);
   return { projects, tasks, staff, fullTaskProjectIds };
 }
 export const prefetchTasks = (resources: SectionResources) => resources.queries.load('tasks', taskSnapshot);
 
 export function ProjectsManagementView({ mode = 'tasks' }: { mode?: 'tasks' | 'agenda' }) {
-  const { taskSearchQuery, taskCreateVersion } = useSidebar();
+  const { taskSearchQuery, taskCreateVersion, faseCreateVersion } = useSidebar();
   const resources = useSectionResources();
   const cached = resources.queries.read<Awaited<ReturnType<typeof taskSnapshot>>>('tasks');
   const [projects, setProjects] = useState<Proyecto[]>(cached?.projects || []);
@@ -53,13 +53,24 @@ export function ProjectsManagementView({ mode = 'tasks' }: { mode?: 'tasks' | 'a
     void loadData(true);
     const focus = () => { if (document.visibilityState === 'visible') void loadData(true); };
     window.addEventListener('focus', focus);
+    let reloadTimer: ReturnType<typeof setTimeout> | undefined;
+    const scheduleReload = () => {
+      if (reloadTimer) clearTimeout(reloadTimer);
+      reloadTimer = setTimeout(() => { void loadData(); }, 400);
+    };
     const channel = supabase.channel('task_workspace_realtime')
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'proyectos' }, () => void loadData())
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'tareas' }, () => void loadData())
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'subtareas' }, () => void loadData())
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'proyecto_participantes' }, () => void loadData())
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'proyectos' }, scheduleReload)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'fases' }, scheduleReload)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'tareas' }, scheduleReload)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'subtareas' }, scheduleReload)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'proyecto_participantes' }, scheduleReload)
       .subscribe();
-    return () => { requestVersion.current += 1; window.removeEventListener('focus', focus); void supabase.removeChannel(channel); };
+    return () => {
+      requestVersion.current += 1;
+      if (reloadTimer) clearTimeout(reloadTimer);
+      window.removeEventListener('focus', focus);
+      void supabase.removeChannel(channel);
+    };
   }, [loadData]);
 
   const moveTask = async (task: Tarea, status: Tarea['estatus']) => {
@@ -72,5 +83,5 @@ export function ProjectsManagementView({ mode = 'tasks' }: { mode?: 'tasks' | 'a
     await loadData();
   };
 
-  return <TaskWorkspace mode={mode} projects={projects} tasks={tasks} staff={staff} fullTaskProjectIds={fullTaskProjectIds} loading={loading} error={error} searchQuery={taskSearchQuery} createVersion={taskCreateVersion} onReload={loadData} onMoveTask={moveTask} onDeleteProject={removeProject} />;
+  return <TaskWorkspace mode={mode} projects={projects} tasks={tasks} staff={staff} fullTaskProjectIds={fullTaskProjectIds} loading={loading} error={error} searchQuery={taskSearchQuery} createVersion={taskCreateVersion} createFaseVersion={faseCreateVersion} onReload={loadData} onMoveTask={moveTask} onDeleteProject={removeProject} />;
 }

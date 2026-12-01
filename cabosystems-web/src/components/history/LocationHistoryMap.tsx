@@ -1,9 +1,14 @@
-import React, { useEffect, useRef, useState } from 'react';
-import { MapPinned, Navigation, Pause, Play, RefreshCw, ZoomIn, ZoomOut } from 'lucide-react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { MapPinned, Navigation, Pause, Play, RefreshCw, Route, ZoomIn, ZoomOut } from 'lucide-react';
 import { useLanguage } from '../../context/LanguageContext';
 import { loadGoogleMaps } from '../../lib/googleMapsLoader';
 import type { HistoryTimelineEvent, HistoryStop, HistoryMovement, TimedHistoryPoint } from '../../lib/locationHistoryAnalytics';
 import { formatTimeOfDay, formatDurationMs } from '../../lib/locationHistoryAnalytics';
+import {
+  alignTimestampsToSnappedPath,
+  interpolateAlongTimedPath,
+  snapPathToRoads,
+} from '../../lib/trajectoryRouting';
 
 interface LocationHistoryMapProps {
   fullPath: [number, number][];
@@ -15,10 +20,54 @@ interface LocationHistoryMapProps {
   isRefreshing?: boolean;
 }
 
-function markerContent(html: string) {
-  const wrapper = document.createElement('div');
-  wrapper.innerHTML = html.trim();
-  return wrapper.firstElementChild as HTMLElement;
+const SVG_NS = 'http://www.w3.org/2000/svg';
+
+function createPersonMarkerElement(): HTMLDivElement {
+  const root = document.createElement('div');
+  root.className = 'route-map-person';
+  root.setAttribute('aria-hidden', 'true');
+  const svg = document.createElementNS(SVG_NS, 'svg');
+  svg.setAttribute('viewBox', '0 0 24 24');
+  const circle = document.createElementNS(SVG_NS, 'circle');
+  circle.setAttribute('cx', '12');
+  circle.setAttribute('cy', '8');
+  circle.setAttribute('r', '3');
+  const path = document.createElementNS(SVG_NS, 'path');
+  path.setAttribute('d', 'M6.8 20c.7-4 2.4-6 5.2-6s4.5 2 5.2 6');
+  svg.append(circle, path);
+  root.appendChild(svg);
+  return root;
+}
+
+function createStopMarkerElement(toneClass: string, iconSymbol: string, durationText: string): HTMLDivElement {
+  const root = document.createElement('div');
+  root.className = `route-map-stop ${toneClass}`;
+  const icon = document.createElement('span');
+  icon.textContent = iconSymbol;
+  const duration = document.createElement('strong');
+  duration.textContent = durationText;
+  root.append(icon, duration);
+  return root;
+}
+
+function createStopInfoWindowElement(
+  titleText: string,
+  timeRangeText: string,
+  prolongedText?: string
+): HTMLDivElement {
+  const root = document.createElement('div');
+  root.className = 'route-map-info-window';
+  const title = document.createElement('strong');
+  title.textContent = titleText;
+  const span = document.createElement('span');
+  span.textContent = timeRangeText;
+  root.append(title, span);
+  if (prolongedText) {
+    const bold = document.createElement('b');
+    bold.textContent = prolongedText;
+    root.appendChild(bold);
+  }
+  return root;
 }
 
 function historyBounds(path: [number, number][]) {
@@ -48,27 +97,64 @@ export const LocationHistoryMap: React.FC<LocationHistoryMapProps> = ({
   const infoWindowRef = useRef<google.maps.InfoWindow | null>(null);
   const [mapReady, setMapReady] = useState(false);
   const [mapError, setMapError] = useState('');
-  const [playbackIndex, setPlaybackIndex] = useState(0);
+  const [playbackProgress, setPlaybackProgress] = useState(0);
   const [isPlaying, setIsPlaying] = useState(false);
+  const [snappedTimeline, setSnappedTimeline] = useState<TimedHistoryPoint[] | null>(null);
+  const [useRoadSnap, setUseRoadSnap] = useState(true);
+
+  const activeTimelinePath = useMemo(
+    () => (useRoadSnap && snappedTimeline && snappedTimeline.length >= 2 ? snappedTimeline : timelinePath),
+    [snappedTimeline, timelinePath, useRoadSnap]
+  );
+
+  const activeFullPath = useMemo<[number, number][]>(
+    () =>
+      useRoadSnap && snappedTimeline && snappedTimeline.length >= 2
+        ? snappedTimeline.map((pt) => [pt.lat, pt.lng])
+        : fullPath,
+    [fullPath, snappedTimeline, useRoadSnap]
+  );
 
   useEffect(() => {
-    setPlaybackIndex(0);
+    setPlaybackProgress(0);
     setIsPlaying(false);
+    setSnappedTimeline(null);
+
+    if (timelinePath.length < 2) return;
+    let cancelled = false;
+    void snapPathToRoads(timelinePath).then((result) => {
+      if (cancelled || !result.matched) return;
+      const aligned = alignTimestampsToSnappedPath(timelinePath, result.coordinates);
+      setSnappedTimeline(aligned);
+    });
+    return () => {
+      cancelled = true;
+    };
   }, [timelinePath]);
 
   useEffect(() => {
-    if (!isPlaying || timelinePath.length < 2) return;
-    const timer = window.setInterval(() => {
-      setPlaybackIndex((current) => {
-        if (current >= timelinePath.length - 1) {
-          setIsPlaying(false);
-          return current;
-        }
-        return current + 1;
-      });
-    }, 650);
-    return () => window.clearInterval(timer);
-  }, [isPlaying, timelinePath.length]);
+    if (!isPlaying || activeTimelinePath.length < 2) return;
+    const maxProgress = activeTimelinePath.length - 1;
+    const totalDurationMs = Math.min(28_000, Math.max(7_000, timelinePath.length * 420));
+    const startedAt = performance.now();
+    const startProgress = playbackProgress >= maxProgress ? 0 : playbackProgress;
+    let rafId = 0;
+
+    const tick = (now: number) => {
+      const elapsed = now - startedAt;
+      const next = startProgress + (elapsed / totalDurationMs) * maxProgress;
+      if (next >= maxProgress) {
+        setPlaybackProgress(maxProgress);
+        setIsPlaying(false);
+        return;
+      }
+      setPlaybackProgress(next);
+      rafId = requestAnimationFrame(tick);
+    };
+
+    rafId = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(rafId);
+  }, [activeTimelinePath.length, isPlaying, timelinePath.length]);
 
   useEffect(() => {
     let active = true;
@@ -127,30 +213,30 @@ export const LocationHistoryMap: React.FC<LocationHistoryMapProps> = ({
     markerListenersRef.current = [];
     infoWindowRef.current?.close();
 
-    if (fullPath.length > 1) {
+    if (activeFullPath.length > 1) {
       routePolylineRef.current = new google.maps.Polyline({
         map,
-        path: fullPath.map(([lat, lng]) => ({ lat, lng })),
+        path: activeFullPath.map(([lat, lng]) => ({ lat, lng })),
         strokeColor: '#94a3b8',
-        strokeWeight: 3,
-        strokeOpacity: 0.7,
+        strokeWeight: 3.5,
+        strokeOpacity: 0.78,
         geodesic: true,
       });
-      map.fitBounds(historyBounds(fullPath), 50);
+      map.fitBounds(historyBounds(activeFullPath), 50);
 
-    } else if (fullPath.length === 1) {
-      map.setCenter({ lat: fullPath[0][0], lng: fullPath[0][1] });
+    } else if (activeFullPath.length === 1) {
+      map.setCenter({ lat: activeFullPath[0][0], lng: activeFullPath[0][1] });
       map.setZoom(16);
     }
 
-    if (timelinePath.length > 0) {
-      const firstPoint = timelinePath[0];
+    if (activeTimelinePath.length > 0) {
+      const firstPoint = activeTimelinePath[0];
       const personMarker = new google.maps.marker.AdvancedMarkerElement({
         map,
         position: { lat: firstPoint.lat, lng: firstPoint.lng },
         title: t('Posición del técnico en la línea de tiempo'),
         zIndex: 20,
-        content: markerContent('<div class="route-map-person" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="3"></circle><path d="M6.8 20c.7-4 2.4-6 5.2-6s4.5 2 5.2 6"></path></svg></div>'),
+        content: createPersonMarkerElement(),
       });
       personMarkerRef.current = personMarker;
       markersRef.current.push(personMarker);
@@ -169,17 +255,17 @@ export const LocationHistoryMap: React.FC<LocationHistoryMapProps> = ({
         map,
         position: { lat: stop.lat, lng: stop.lng },
         title: stop.placeName || t('Parada'),
-        content: markerContent(`<div class="route-map-stop ${toneClass}"><span>${iconSymbol}</span><strong>${formatDurationMs(stop.durationMs)}</strong></div>`),
+        content: createStopMarkerElement(toneClass, iconSymbol, formatDurationMs(stop.durationMs)),
       });
       const listener = marker.addListener('click', () => {
         onSelectEvent(stop);
-        infoWindowRef.current?.setContent(`
-          <div class="route-map-info-window">
-            <strong>${stop.placeName || t('Parada')}</strong>
-            <span>${formatTimeOfDay(stop.startTime)} – ${formatTimeOfDay(stop.endTime)} · ${formatDurationMs(stop.durationMs)}</span>
-            ${stop.isProlonged ? `<b>${t('Parada prolongada (>20 min)')}</b>` : ''}
-          </div>
-        `);
+        infoWindowRef.current?.setContent(
+          createStopInfoWindowElement(
+            stop.placeName || t('Parada'),
+            `${formatTimeOfDay(stop.startTime)} – ${formatTimeOfDay(stop.endTime)} · ${formatDurationMs(stop.durationMs)}`,
+            stop.isProlonged ? t('Parada prolongada (>20 min)') : undefined
+          )
+        );
         infoWindowRef.current?.open({ map, anchor: marker });
       });
       markersRef.current.push(marker);
@@ -193,30 +279,36 @@ export const LocationHistoryMap: React.FC<LocationHistoryMapProps> = ({
       for (const marker of markersRef.current) marker.map = null;
       for (const listener of markerListenersRef.current) listener.remove();
     };
-  }, [events, fullPath, mapReady, onSelectEvent, t, timelinePath]);
+  }, [activeFullPath, activeTimelinePath, events, mapReady, onSelectEvent, t]);
 
   useEffect(() => {
     const map = mapInstanceRef.current;
     const marker = personMarkerRef.current;
-    const point = timelinePath[playbackIndex];
-    if (!mapReady || !map || !marker || !point) return;
+    if (!mapReady || !map || !marker || activeTimelinePath.length === 0) return;
 
+    const { point, trail } = interpolateAlongTimedPath(activeTimelinePath, playbackProgress);
     marker.position = { lat: point.lat, lng: point.lng };
     marker.title = `${t('Ubicación registrada')} · ${formatTimeOfDay(point.time)}`;
-    progressPolylineRef.current?.setMap(null);
-    progressPolylineRef.current = null;
-    if (playbackIndex > 0) {
-      progressPolylineRef.current = new google.maps.Polyline({
-        map,
-        path: timelinePath.slice(0, playbackIndex + 1).map(({ lat, lng }) => ({ lat, lng })),
-        strokeColor: '#f78c26',
-        strokeWeight: 5,
-        strokeOpacity: 0.95,
-        geodesic: true,
-        zIndex: 5,
-      });
+
+    if (playbackProgress > 0 && trail.length > 1) {
+      if (progressPolylineRef.current) {
+        progressPolylineRef.current.setPath(trail);
+      } else {
+        progressPolylineRef.current = new google.maps.Polyline({
+          map,
+          path: trail,
+          strokeColor: '#f78c26',
+          strokeWeight: 5,
+          strokeOpacity: 0.95,
+          geodesic: true,
+          zIndex: 5,
+        });
+      }
+    } else if (progressPolylineRef.current) {
+      progressPolylineRef.current.setMap(null);
+      progressPolylineRef.current = null;
     }
-  }, [mapReady, playbackIndex, t, timelinePath]);
+  }, [activeTimelinePath, mapReady, playbackProgress, t]);
 
   useEffect(() => {
     const map = mapInstanceRef.current;
@@ -233,25 +325,57 @@ export const LocationHistoryMap: React.FC<LocationHistoryMapProps> = ({
 
     const movement = selectedEvent as HistoryMovement;
     if (!movement.path.length) return;
-    highlightPolylineRef.current = new google.maps.Polyline({
+    const rawCoords = movement.path.map(([lat, lng]) => ({ lat, lng }));
+    const highlightLine = new google.maps.Polyline({
       map,
-      path: movement.path.map(([lat, lng]) => ({ lat, lng })),
+      path: rawCoords,
       strokeColor: '#f78c26',
       strokeWeight: 6,
       strokeOpacity: 0.95,
       geodesic: true,
     });
+    highlightPolylineRef.current = highlightLine;
     map.fitBounds(historyBounds(movement.path), 60);
-  }, [mapReady, selectedEvent]);
+
+    let cancelled = false;
+    if (useRoadSnap && rawCoords.length >= 2) {
+      void snapPathToRoads(rawCoords).then((res) => {
+        if (!cancelled && res.matched && highlightPolylineRef.current === highlightLine) {
+          highlightLine.setPath(res.coordinates);
+        }
+      });
+    }
+    return () => {
+      cancelled = true;
+    };
+  }, [mapReady, selectedEvent, useRoadSnap]);
 
   const handleFitAll = () => {
-    if (!mapInstanceRef.current || !fullPath.length) return;
-    mapInstanceRef.current.fitBounds(historyBounds(fullPath), 50);
+    if (!mapInstanceRef.current || !activeFullPath.length) return;
+    mapInstanceRef.current.fitBounds(historyBounds(activeFullPath), 50);
   };
+
+  const currentPlaybackPoint = useMemo(
+    () => interpolateAlongTimedPath(activeTimelinePath, playbackProgress).point,
+    [activeTimelinePath, playbackProgress]
+  );
 
   return (
     <div className="route-history-map">
       <div ref={mapContainerRef} className="route-history-map-canvas" />
+
+      {snappedTimeline && snappedTimeline.length >= 2 ? (
+        <button
+          type="button"
+          onClick={() => setUseRoadSnap((prev) => !prev)}
+          className={`route-history-snap-pill ${useRoadSnap ? 'is-active' : ''}`}
+          aria-pressed={useRoadSnap}
+          title={t('Alternar ajuste a calles')}
+        >
+          <Route size={13} aria-hidden="true" />
+          <span>{useRoadSnap ? t('Ajustada a calles') : t('GPS directo')}</span>
+        </button>
+      ) : null}
 
       {mapError ? (
         <div className="route-history-map-empty" role="alert">
@@ -259,7 +383,7 @@ export const LocationHistoryMap: React.FC<LocationHistoryMapProps> = ({
           <strong>{t('Mapa no disponible')}</strong>
           <span>{mapError}</span>
         </div>
-      ) : fullPath.length === 0 && mapReady ? (
+      ) : activeFullPath.length === 0 && mapReady ? (
         <div className="route-history-map-empty">
           <div><MapPinned size={22} aria-hidden="true" /></div>
           <strong>{t('Sin ruta para mostrar')}</strong>
@@ -274,7 +398,7 @@ export const LocationHistoryMap: React.FC<LocationHistoryMapProps> = ({
         <button type="button" onClick={() => mapInstanceRef.current?.setZoom((mapInstanceRef.current.getZoom() || 13) - 1)} title={t('Alejar mapa')} aria-label={t('Alejar mapa')}>
           <ZoomOut size={18} />
         </button>
-        {fullPath.length > 0 ? (
+        {activeFullPath.length > 0 ? (
           <button type="button" onClick={handleFitAll} title={t('Centrar en la flota')} aria-label={t('Mostrar ruta completa')}>
             <Navigation size={18} />
           </button>
@@ -286,32 +410,33 @@ export const LocationHistoryMap: React.FC<LocationHistoryMapProps> = ({
         ) : null}
       </div>
 
-      {timelinePath.length > 0 ? (
+      {activeTimelinePath.length > 0 ? (
         <div className="route-history-playback" aria-label={t('Línea de tiempo de la ruta')}>
           <button
             type="button"
             onClick={() => {
-              if (playbackIndex >= timelinePath.length - 1) setPlaybackIndex(0);
+              if (playbackProgress >= activeTimelinePath.length - 1) setPlaybackProgress(0);
               setIsPlaying((playing) => !playing);
             }}
-            disabled={timelinePath.length < 2}
+            disabled={activeTimelinePath.length < 2}
             aria-label={isPlaying ? t('Pausar recorrido') : t('Reproducir recorrido')}
           >
             {isPlaying ? <Pause size={16} /> : <Play size={16} />}
           </button>
-          <span>{formatTimeOfDay(timelinePath[playbackIndex]?.time || timelinePath[0].time)}</span>
+          <span>{formatTimeOfDay(currentPlaybackPoint?.time || activeTimelinePath[0].time)}</span>
           <input
             type="range"
             min="0"
-            max={Math.max(0, timelinePath.length - 1)}
-            value={playbackIndex}
+            max={Math.max(0, activeTimelinePath.length - 1)}
+            step="0.05"
+            value={Math.min(playbackProgress, Math.max(0, activeTimelinePath.length - 1))}
             onChange={(event) => {
               setIsPlaying(false);
-              setPlaybackIndex(Number(event.target.value));
+              setPlaybackProgress(Number(event.target.value));
             }}
             aria-label={t('Momento del recorrido')}
           />
-          <span>{formatTimeOfDay(timelinePath[timelinePath.length - 1].time)}</span>
+          <span>{formatTimeOfDay(activeTimelinePath[activeTimelinePath.length - 1].time)}</span>
         </div>
       ) : null}
     </div>

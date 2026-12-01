@@ -7,11 +7,13 @@ import { Edit2, Loader2, MoreHorizontal, Trash2 } from 'lucide-react';
 interface TaskActionsMenuProps {
   title: string;
   deleting: boolean;
+  canEdit?: boolean;
+  canDelete?: boolean;
   onEdit: () => void;
   onDelete: () => void;
 }
 
-export function TaskActionsMenu({ title, deleting, onEdit, onDelete }: TaskActionsMenuProps) {
+export function TaskActionsMenu({ title, deleting, canEdit = true, canDelete = true, onEdit, onDelete }: TaskActionsMenuProps) {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
   const menuId = useId();
@@ -53,6 +55,8 @@ export function TaskActionsMenu({ title, deleting, onEdit, onDelete }: TaskActio
     };
   }, [open]);
 
+  if (!canEdit && !canDelete) return null;
+
   return (
     <div ref={containerRef} className="task-actions-menu" onBlur={(event) => { const target = event.relatedTarget as Node | null; if (!event.currentTarget.contains(target) && !menuRef.current?.contains(target)) setOpen(false); }}>
       <button ref={triggerRef} type="button" className="task-board-icon-button" title={t("Más opciones")} aria-label={t("Más opciones de {value0}", { value0: title })} aria-expanded={open} aria-haspopup="menu" aria-controls={open ? menuId : undefined} disabled={deleting} onClick={() => setOpen((previous) => !previous)}>
@@ -74,8 +78,8 @@ export function TaskActionsMenu({ title, deleting, onEdit, onDelete }: TaskActio
           if (next >= 0) { event.preventDefault(); items[next]?.focus(); }
         }}
       >
-        <button type="button" role="menuitem" onClick={() => { close(true); onEdit(); }}><Edit2 size={14} aria-hidden="true" />{t("Editar")}</button>
-        <button type="button" role="menuitem" className="task-menu-danger" onClick={() => { close(true); onDelete(); }}><Trash2 size={14} aria-hidden="true" />{t("Eliminar")}</button>
+        {canEdit && <button type="button" role="menuitem" onClick={() => { close(true); onEdit(); }}><Edit2 size={14} aria-hidden="true" />{t("Editar")}</button>}
+        {canDelete && <button type="button" role="menuitem" className="task-menu-danger" onClick={() => { close(true); onDelete(); }}><Trash2 size={14} aria-hidden="true" />{t("Eliminar")}</button>}
       </div>, document.body)}
     </div>
   );

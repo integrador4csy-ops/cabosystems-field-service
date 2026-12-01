@@ -48,10 +48,10 @@ async function apply(db, project = villa, numbers = stages.map(stage => stage.nu
 }
 async function totals(db) { return (await db.query('select (select count(*)::int from tareas) tasks,(select count(*)::int from subtareas) subtasks,(select count(*)::int from project_task_template_applications) applications')).rows[0]; }
 
-test('canonical company template contains all 16 stages and 78 numbered subtasks', () => {
+test('canonical company template contains all 16 stages and 78 numbered tasks', () => {
   assert.deepEqual(stages.map(stage => stage.number), Array.from({ length: 16 }, (_, i) => i + 1));
-  assert.deepEqual(templateSelectionCounts(stages, stages.map(stage => stage.number)), { tasks: 16, subtasks: 78 });
-  assert.deepEqual(templateSelectionCounts(stages, [7, 9, 10, 12, 16]), { tasks: 5, subtasks: 0 });
+  assert.deepEqual(templateSelectionCounts(stages, stages.map(stage => stage.number)), { fases: 16, tasks: 78, subtasks: 0 });
+  assert.deepEqual(templateSelectionCounts(stages, [7, 9, 10, 12, 16]), { fases: 5, tasks: 0, subtasks: 0 });
   assert.equal(stages[1].subtasks[2], 'Levantamiento en sitio y/o planos');
   assert.equal(stages[3].subtasks[5], 'Asignación de responsables de instalación e integración');
   assert.ok(validTaskTemplate({ nombre: 'CSY', etapas: stages }));

@@ -127,24 +127,24 @@ export function CheckLocationModal({ data, onClose, onViewPhoto }: CheckLocation
 
   return (
     <div
-      className="fixed inset-0 z-[10000] flex items-center justify-center bg-slate-950/70 backdrop-blur-xs p-4 animate-in fade-in duration-200"
+      className="fixed inset-0 z-[10000] flex items-center justify-center bg-slate-900/45 backdrop-blur-[2px] p-4 animate-in fade-in duration-200"
       onClick={onClose}
       role="dialog"
       aria-modal="true"
       aria-labelledby="check-location-title"
     >
       <div
-        className="relative flex w-full max-w-2xl flex-col rounded-2xl bg-white shadow-2xl overflow-hidden border border-slate-200"
+        className="relative flex w-full max-w-2xl flex-col rounded-[20px] bg-white shadow-[0_16px_40px_-8px_rgba(0,0,0,0.22)] overflow-hidden border border-black/[0.08]"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
-        <header className="flex items-center justify-between border-b border-slate-200 px-5 py-4 bg-slate-50/70">
+        <header className="flex items-center justify-between border-b border-slate-100 px-6 py-4 bg-white">
           <div className="flex items-center gap-3 min-w-0">
             <div className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-full ${isIn ? 'bg-emerald-100 text-emerald-700' : 'bg-brand-100 text-brand-700'}`}>
               {isIn ? <LogIn size={20} /> : <LogOut size={20} />}
             </div>
             <div className="min-w-0">
-              <h2 id="check-location-title" className="text-base font-semibold text-slate-800 truncate">
+              <h2 id="check-location-title" className="text-base font-semibold text-slate-900 truncate">
                 {data.technicianName}
               </h2>
               <p className="text-xs text-slate-500 truncate">
@@ -165,7 +165,7 @@ export function CheckLocationModal({ data, onClose, onViewPhoto }: CheckLocation
             <button
               type="button"
               onClick={onClose}
-              className="flex h-9 w-9 items-center justify-center rounded-lg text-slate-400 hover:bg-slate-200/70 hover:text-slate-700 transition-colors"
+              className="flex h-8 w-8 items-center justify-center rounded-full text-slate-600 hover:bg-slate-100 hover:text-slate-900 transition-colors"
               aria-label={t('Cerrar')}
             >
               <X size={18} />
@@ -201,12 +201,12 @@ export function CheckLocationModal({ data, onClose, onViewPhoto }: CheckLocation
         </div>
 
         {/* Footer */}
-        <footer className="flex items-center justify-between border-t border-slate-200 px-5 py-3.5 bg-slate-50/60">
+        <footer className="flex items-center justify-between border-t border-slate-100 px-6 py-3.5 bg-white">
           <a
             href={googleMapsUrl}
             target="_blank"
             rel="noopener noreferrer"
-            className="inline-flex items-center gap-2 rounded-lg bg-white border border-slate-300 px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 hover:text-slate-900 hover:border-slate-400 shadow-xs transition-colors"
+            className="inline-flex h-[38px] items-center gap-2 rounded-full bg-white border border-slate-200 px-4 text-[13px] font-semibold text-slate-700 hover:bg-slate-50 hover:text-slate-900 hover:border-slate-300 transition-colors"
           >
             <ExternalLink size={14} />
             {t('Abrir en Google Maps')}
@@ -214,7 +214,7 @@ export function CheckLocationModal({ data, onClose, onViewPhoto }: CheckLocation
           <button
             type="button"
             onClick={onClose}
-            className="inline-flex items-center justify-center rounded-lg bg-brand-500 hover:bg-brand-600 px-4 py-2 text-xs font-semibold text-white shadow-xs transition-colors"
+            className="inline-flex h-[38px] items-center justify-center rounded-full bg-brand-500 hover:bg-brand-600 px-5 text-[13.5px] font-semibold text-white shadow-[0_2px_6px_rgba(247,140,38,0.28)] transition-colors"
           >
             {t('Cerrar')}
           </button>

@@ -92,11 +92,11 @@ export const DocumentPreviewModal: React.FC<DocumentPreviewModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-[10000] flex items-center justify-center bg-slate-950/80 backdrop-blur-md p-2 sm:p-4 animate-in fade-in duration-200"
+      className="fixed inset-0 z-[10000] flex items-center justify-center bg-slate-900/60 backdrop-blur-[2px] p-2 sm:p-4 animate-in fade-in duration-200"
       onClick={onClose}
     >
       <div
-        className={`relative flex flex-col bg-white rounded-2xl shadow-2xl overflow-hidden border border-slate-200 transition-all duration-200 ${
+        className={`relative flex flex-col bg-white rounded-[20px] shadow-[0_16px_40px_-8px_rgba(0,0,0,0.22)] overflow-hidden border border-black/[0.08] transition-all duration-200 ${
           isMaximized
             ? 'w-full h-full max-w-none rounded-none'
             : 'w-full max-w-5xl h-[88vh]'
@@ -104,7 +104,7 @@ export const DocumentPreviewModal: React.FC<DocumentPreviewModalProps> = ({
         onClick={(e) => e.stopPropagation()}
       >
         {/* Top Header Bar */}
-        <div className="flex items-center justify-between px-4 py-3 border-b border-slate-200 bg-slate-50/90 shrink-0 gap-3">
+        <div className="flex items-center justify-between px-5 py-3.5 border-b border-slate-100 bg-white shrink-0 gap-3">
           {/* Document Info */}
           <div className="flex items-center gap-3 min-w-0">
             <div
@@ -135,7 +135,7 @@ export const DocumentPreviewModal: React.FC<DocumentPreviewModalProps> = ({
             <button
               type="button"
               onClick={() => setIsMaximized((prev) => !prev)}
-              className="hidden sm:flex h-9 w-9 items-center justify-center rounded-lg text-slate-600 hover:text-slate-900 hover:bg-slate-200/70 transition-colors"
+              className="hidden sm:flex h-8 w-8 items-center justify-center rounded-full text-slate-600 hover:text-slate-900 hover:bg-slate-100 transition-colors"
               title={isMaximized ? t('Restaurar') : t('Pantalla completa')}
             >
               {isMaximized ? <Minimize2 size={16} /> : <Maximize2 size={16} />}
@@ -144,7 +144,7 @@ export const DocumentPreviewModal: React.FC<DocumentPreviewModalProps> = ({
               href={url}
               target="_blank"
               rel="noopener noreferrer"
-              className="flex h-9 w-9 items-center justify-center rounded-lg text-slate-600 hover:text-slate-900 hover:bg-slate-200/70 transition-colors"
+              className="flex h-8 w-8 items-center justify-center rounded-full text-slate-600 hover:text-slate-900 hover:bg-slate-100 transition-colors"
               title={t('Abrir en pestaña nueva')}
             >
               <ExternalLink size={16} />
@@ -152,7 +152,7 @@ export const DocumentPreviewModal: React.FC<DocumentPreviewModalProps> = ({
             <button
               type="button"
               onClick={() => void downloadRemoteFile(url, displayName)}
-              className="flex h-9 w-9 items-center justify-center rounded-lg text-slate-600 hover:text-slate-900 hover:bg-slate-200/70 transition-colors cursor-pointer"
+              className="flex h-8 w-8 items-center justify-center rounded-full text-slate-600 hover:text-slate-900 hover:bg-slate-100 transition-colors cursor-pointer"
               title={t('Descargar archivo')}
             >
               <Download size={16} />
@@ -160,7 +160,7 @@ export const DocumentPreviewModal: React.FC<DocumentPreviewModalProps> = ({
             <button
               type="button"
               onClick={onClose}
-              className="flex h-9 w-9 items-center justify-center rounded-lg text-slate-500 hover:text-rose-600 hover:bg-rose-50 transition-colors"
+              className="flex h-8 w-8 items-center justify-center rounded-full text-slate-600 hover:text-slate-900 hover:bg-slate-100 transition-colors"
               title={t('Cerrar (Esc)')}
             >
               <X size={18} />

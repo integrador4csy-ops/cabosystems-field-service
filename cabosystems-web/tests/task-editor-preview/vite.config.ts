@@ -6,6 +6,9 @@ export default defineConfig({
   cacheDir: fileURLToPath(new URL('../../node_modules/.vite-task-editor-preview', import.meta.url)),
   root: fileURLToPath(new URL('.', import.meta.url)),
   plugins: [react(), tailwindcss()],
-  resolve: { alias: [{ find: /.*lib\/projectsApi$/, replacement: fileURLToPath(new URL('./api.ts', import.meta.url)) }] },
+  resolve: { alias: [
+    { find: /.*lib\/projectsApi$/, replacement: fileURLToPath(new URL('./api.ts', import.meta.url)) },
+    { find: /.*context\/AdminAuthContext$/, replacement: fileURLToPath(new URL('./auth.ts', import.meta.url)) },
+  ] },
   server: { host: '127.0.0.1', port: 5178, strictPort: true, fs: { allow: [fileURLToPath(new URL('../..', import.meta.url))] } },
 });

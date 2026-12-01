@@ -8,7 +8,7 @@ export interface EventAttendee {
 }
 export interface EventInput {
   titulo: string; descripcion: string | null; ubicacion: string | null; tipo: 'evento' | 'recordatorio';
-  fecha: string; hora: string | null; repeticion: 'ninguna' | 'diaria' | 'semanal' | 'mensual';
+  fecha: string; hora: string | null; repeticion: 'ninguna' | 'diaria' | 'semanal' | 'mensual' | 'anual';
   intervalo: number; dias_semana: number[]; repetir_hasta: string | null;
   fecha_fin?: string; hora_fin?: string | null;
   attendees?: EventAttendee[];
@@ -86,7 +86,7 @@ export function googleOccurrences(event: GoogleEvent, calendar: Calendar, from: 
 }
 function recurrence(input: EventInput, timed: boolean): string[] | undefined {
   if (input.repeticion === 'ninguna') return undefined;
-  const frequencies = { diaria: 'DAILY', semanal: 'WEEKLY', mensual: 'MONTHLY' };
+  const frequencies: Record<string, string> = { diaria: 'DAILY', semanal: 'WEEKLY', mensual: 'MONTHLY', anual: 'YEARLY' };
   let rule = `RRULE:FREQ=${frequencies[input.repeticion]};INTERVAL=${input.intervalo}`;
   if (input.repeticion === 'semanal') rule += `;WKST=MO;BYDAY=${input.dias_semana.map((day) => ['MO', 'TU', 'WE', 'TH', 'FR', 'SA', 'SU'][day - 1]).join(',')}`;
   if (input.repeticion === 'mensual') {
@@ -103,7 +103,7 @@ export function validEventInput(input: unknown): input is EventInput {
   const time = (value: unknown) => value === null || value === undefined || value === '' || typeof value === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(value);
   return typeof e.titulo === 'string' && e.titulo.trim().length > 0 && e.titulo.length <= 160 && text(e.descripcion, 5000) && text(e.ubicacion, 240)
     && ['evento', 'recordatorio'].includes(e.tipo) && validDate(e.fecha) && time(e.hora) && time(e.hora_fin)
-    && (!e.fecha_fin || validDate(e.fecha_fin)) && ['ninguna', 'diaria', 'semanal', 'mensual'].includes(e.repeticion)
+    && (!e.fecha_fin || validDate(e.fecha_fin)) && ['ninguna', 'diaria', 'semanal', 'mensual', 'anual'].includes(e.repeticion)
     && Number.isInteger(e.intervalo) && e.intervalo >= 1 && e.intervalo <= 365 && Array.isArray(e.dias_semana)
     && e.dias_semana.every((day) => Number.isInteger(day) && day >= 1 && day <= 7) && new Set(e.dias_semana).size === e.dias_semana.length
     && (e.repeticion !== 'semanal' || e.dias_semana.length > 0) && (e.repeticion === 'semanal' || e.dias_semana.length === 0)

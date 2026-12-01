@@ -13,24 +13,37 @@ import {
   type ActivityType,
 } from './activityRecognitionService';
 import { globalKalmanFilter } from './kalmanLocationFilter';
-import { shouldRecordLocationHistory } from './locationHistorySampling';
+import { shouldRecordLocationHistory, type LocationHistorySnapshot } from './locationHistorySampling';
+import { isWithinGpsSchedule, rowToGpsSchedule, type GpsTrackingConfigRow, type GpsTrackingSchedule } from './gpsSchedule';
+import {
+  readCachedGpsSchedule,
+  refreshGpsScheduleFromServer,
+  subscribeToGpsSchedule,
+  writeCachedGpsSchedule,
+} from './gpsScheduleStorage';
 
-const historyLastCaptured = new Map<string, number>();
+const historyLastCaptured = new Map<string, LocationHistorySnapshot>();
 
 export const BACKGROUND_LOCATION_TASK = 'cabosystems-background-location';
 const TRACKING_USER_KEY = 'cabosystems_tracking_user_id';
+const SCHEDULE_CHECK_INTERVAL_MS = 30_000;
 
 let activeLocationSubscription: Location.LocationSubscription | null = null;
 let foregroundHeartbeatTimer: ReturnType<typeof setInterval> | null = null;
 let activeBatterySubscription: Battery.Subscription | null = null;
 let activeBatteryLevelSubscription: Battery.Subscription | null = null;
 let batteryTelemetryTimer: ReturnType<typeof setInterval> | null = null;
+let scheduleMonitorTimer: ReturnType<typeof setInterval> | null = null;
+let scheduleListenerUnsub: (() => void) | null = null;
+let scheduleRealtimeChannel: any = null;
 let lastSentTimestamp = 0;
 let locationTransmissionRunning = false;
 let lastSentCoords: { latitude: number; longitude: number } | null = null;
 let lastSentBatteryLevel: number | null = null;
 let lastSentCharging: boolean | null = null;
 let currentTrackingUserId: string | null = null;
+let desiredTrackingUserId: string | null = null;
+let scheduleReconcileRunning = false;
 
 import { shouldShowBackgroundLocationPrompt } from '@/components/BackgroundLocationModal';
 
@@ -105,6 +118,9 @@ async function getBatteryTelemetry(): Promise<{ level: number; isCharging: boole
  * Transmite telemetría inmediata de batería si el estado de carga o porcentaje cambió (reacción en 1-2s)
  */
 async function transmitBatteryChangeImmediate() {
+  const schedule = await readCachedGpsSchedule();
+  if (!isWithinGpsSchedule(schedule)) return;
+
   let userId = currentTrackingUserId;
   if (!userId) {
     try {
@@ -117,7 +133,7 @@ async function transmitBatteryChangeImmediate() {
     const battery = await getBatteryTelemetry();
     const isChargingChanged = lastSentCharging !== null && battery.isCharging !== lastSentCharging;
     const isLevelChanged =
-      lastSentBatteryLevel !== null && Math.abs(battery.level - lastSentBatteryLevel) >= 1;
+      lastSentBatteryLevel !== null && Math.abs(battery.level - lastSentBatteryLevel) >= 2;
 
     // Si es primera lectura o cambió el estado de carga o nivel
     if (lastSentCharging === null || isChargingChanged || isLevelChanged) {
@@ -198,19 +214,24 @@ async function transmitLocation(
       try {
         const capturedAt = location.timestamp || Date.now();
         const reliableHistorySpeed = detectedActivity === 'detenido' ? 0 : speedKmH;
-        if (shouldRecordLocationHistory(historyLastCaptured.get(userId), capturedAt, reliableHistorySpeed)) {
-        const { error: historyError } = await supabase.from('historial_ubicaciones').insert({
-          usuario_id: userId,
-          latitud: filteredCoords.latitude,
-          longitud: filteredCoords.longitude,
-          precision: filteredCoords.accuracy,
-          velocidad: speedKmH,
-          bateria: battery.level,
-          actividad: detectedActivity,
-          created_at: new Date(capturedAt).toISOString(),
-        });
-        if (historyError) console.warn('No se pudo guardar el historial de ubicación:', historyError.message);
-        else historyLastCaptured.set(userId, capturedAt);
+        const currentHistoryPoint = {
+          latitude: filteredCoords.latitude,
+          longitude: filteredCoords.longitude,
+          heading,
+        };
+        if (shouldRecordLocationHistory(historyLastCaptured.get(userId), capturedAt, reliableHistorySpeed, currentHistoryPoint)) {
+          const { error: historyError } = await supabase.from('historial_ubicaciones').insert({
+            usuario_id: userId,
+            latitud: filteredCoords.latitude,
+            longitud: filteredCoords.longitude,
+            precision: filteredCoords.accuracy,
+            velocidad: speedKmH,
+            bateria: battery.level,
+            actividad: detectedActivity,
+            created_at: new Date(capturedAt).toISOString(),
+          });
+          if (historyError) console.warn('No se pudo guardar el historial de ubicación:', historyError.message);
+          else historyLastCaptured.set(userId, { capturedAt, ...currentHistoryPoint });
         }
       } catch (histErr) {
         console.warn('No se pudo guardar el historial de ubicación:', histErr);
@@ -229,6 +250,11 @@ async function transmitLocation(
 TaskManager.defineTask(BACKGROUND_LOCATION_TASK, async ({ data, error }) => {
   if (error) {
     console.error('Error en tarea en segundo plano de ubicación:', error);
+    return;
+  }
+  const schedule = await readCachedGpsSchedule();
+  if (!isWithinGpsSchedule(schedule)) {
+    await pauseLiveTrackingForSchedule();
     return;
   }
   if (data) {
@@ -260,19 +286,140 @@ TaskManager.defineTask(BACKGROUND_LOCATION_TASK, async ({ data, error }) => {
   }
 });
 
+async function clearActiveTrackersOnly(userIdToMarkOffline?: string | null) {
+  stopActivityRecognition();
+  globalKalmanFilter.reset();
+
+  if (foregroundHeartbeatTimer) {
+    clearInterval(foregroundHeartbeatTimer);
+    foregroundHeartbeatTimer = null;
+  }
+
+  if (activeBatterySubscription) {
+    activeBatterySubscription.remove();
+    activeBatterySubscription = null;
+  }
+
+  if (activeBatteryLevelSubscription) {
+    activeBatteryLevelSubscription.remove();
+    activeBatteryLevelSubscription = null;
+  }
+
+  if (batteryTelemetryTimer) {
+    clearInterval(batteryTelemetryTimer);
+    batteryTelemetryTimer = null;
+  }
+
+  if (activeLocationSubscription) {
+    activeLocationSubscription.remove();
+    activeLocationSubscription = null;
+  }
+
+  try {
+    if (typeof TaskManager?.isTaskRegisteredAsync === 'function') {
+      const isRegistered = await TaskManager.isTaskRegisteredAsync(BACKGROUND_LOCATION_TASK);
+      if (isRegistered && typeof Location?.stopLocationUpdatesAsync === 'function') {
+        await Location.stopLocationUpdatesAsync(BACKGROUND_LOCATION_TASK);
+      }
+    }
+  } catch {}
+
+  const offlineUserId = userIdToMarkOffline ?? currentTrackingUserId;
+  if (offlineUserId && currentTrackingUserId === offlineUserId) {
+    try {
+      await supabase
+        .from('ubicaciones_usuarios')
+        .update({ en_linea: false, updated_at: new Date().toISOString() })
+        .eq('usuario_id', offlineUserId);
+    } catch {}
+  }
+  currentTrackingUserId = null;
+}
+
+export async function pauseLiveTrackingForSchedule() {
+  let offlineUserId = currentTrackingUserId;
+  if (!offlineUserId) {
+    try {
+      offlineUserId = await SecureStore.getItemAsync(TRACKING_USER_KEY);
+    } catch {}
+  }
+  await clearActiveTrackersOnly(offlineUserId);
+}
+
+async function reconcileScheduleState(schedule: GpsTrackingSchedule) {
+  if (!desiredTrackingUserId || scheduleReconcileRunning) return;
+  scheduleReconcileRunning = true;
+  try {
+    if (!isWithinGpsSchedule(schedule)) {
+      if (currentTrackingUserId) {
+        await clearActiveTrackersOnly(currentTrackingUserId);
+      }
+      return;
+    }
+
+    if (!currentTrackingUserId) {
+      await startLiveTracking(desiredTrackingUserId);
+    }
+  } finally {
+    scheduleReconcileRunning = false;
+  }
+}
+
+function ensureScheduleWatchers(userId: string) {
+  if (!scheduleListenerUnsub) {
+    scheduleListenerUnsub = subscribeToGpsSchedule((nextSchedule) => {
+      void reconcileScheduleState(nextSchedule);
+    });
+  }
+
+  if (!scheduleMonitorTimer) {
+    scheduleMonitorTimer = setInterval(async () => {
+      if (!desiredTrackingUserId) return;
+      const schedule = await readCachedGpsSchedule();
+      await reconcileScheduleState(schedule);
+    }, SCHEDULE_CHECK_INTERVAL_MS);
+  }
+
+  if (!scheduleRealtimeChannel && typeof supabase?.channel === 'function') {
+    scheduleRealtimeChannel = supabase
+      .channel(`mobile-gps-schedule-${userId}`)
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'gps_tracking_config' },
+        (payload: { new?: GpsTrackingConfigRow }) => {
+          if (payload?.new) {
+            void writeCachedGpsSchedule(rowToGpsSchedule(payload.new));
+          }
+        }
+      )
+      .subscribe();
+  }
+}
+
 /**
  * Inicia el servicio de rastreo adaptativo tipo Life360:
  * - Alta frecuencia (cada ~2-4s) al conducir para interpolación fluida en tiempo real
  * - Frecuencia moderada y ahorro de batería en reposo
  * - Servicio en segundo plano para cuando el teléfono esté bloqueado / suspendido
+ * - Respeta el horario corporativo definido por administradores en gps_tracking_config
  */
 export async function startLiveTracking(userId: string): Promise<boolean> {
   if (!userId) return false;
 
-  currentTrackingUserId = userId;
+  desiredTrackingUserId = userId;
   try {
     await SecureStore.setItemAsync(TRACKING_USER_KEY, userId);
   } catch {}
+
+  ensureScheduleWatchers(userId);
+
+  const schedule = await refreshGpsScheduleFromServer();
+  if (!isWithinGpsSchedule(schedule)) {
+    await clearActiveTrackersOnly(currentTrackingUserId || userId);
+    return false;
+  }
+
+  currentTrackingUserId = userId;
 
   try {
     // 1. Permisos de GPS en primer plano
@@ -338,8 +485,8 @@ export async function startLiveTracking(userId: string): Promise<boolean> {
         }
         await Location.startLocationUpdatesAsync(BACKGROUND_LOCATION_TASK, {
           accuracy: Location.Accuracy.High,
-          timeInterval: 2500, // 2.5 segundos: cadencia continua ultra-rápida
-          distanceInterval: 0, // 0 metros para emitir siempre
+          timeInterval: 10_000, // 10 segundos en segundo plano para evitar saturar WAL/Realtime
+          distanceInterval: 10, // O al desplazarse al menos 10 metros
           deferredUpdatesInterval: 0,
           deferredUpdatesDistance: 0,
           pausesUpdatesAutomatically: false,
@@ -387,11 +534,17 @@ export async function startLiveTracking(userId: string): Promise<boolean> {
     activeLocationSubscription = await Location.watchPositionAsync(
       {
         accuracy: Location.Accuracy.High,
-        timeInterval: 2500, // Cadencia continua cada 2.5 a 3s
-        distanceInterval: 0,
+        timeInterval: 5000, // Cadencia continua adaptativa
+        distanceInterval: 5,
       },
-      (newLocation) => {
+      async (newLocation) => {
         if (!newLocation?.coords) return;
+
+        const activeSchedule = await readCachedGpsSchedule();
+        if (!isWithinGpsSchedule(activeSchedule)) {
+          await clearActiveTrackersOnly(userId);
+          return;
+        }
 
         const now = Date.now();
         const rawSpeed = newLocation.coords.speed && newLocation.coords.speed >= 0
@@ -410,33 +563,38 @@ export async function startLiveTracking(userId: string): Promise<boolean> {
 
         const elapsedMs = now - lastSentTimestamp;
 
-        // Estrategia CaboSystems adaptativa (Life360 style):
-        // 1. Conduciendo (> 12 km/h): cada 2 segundos o cada 8 metros
-        // 2. Caminando a pie (2.5 a 12 km/h): cada 2.5 segundos o cada 4 metros
-        // 3. En reposo / escritorio / detenido (<= 2.5 km/h): cada 3 segundos exactos
+        // Estrategia adaptativa balanceada para tiempo real sin saturar Postgres/Realtime:
+        // 1. Conduciendo (> 12 km/h): cada 5 segundos o cada 15 metros
+        // 2. Caminando a pie (2.5 a 12 km/h): cada 10 segundos o cada 10 metros
+        // 3. En reposo / escritorio / detenido (<= 2.5 km/h): cada 60 segundos o si se mueve >= 10 metros
         const isDriving = rawSpeed > 12;
         const isWalking = rawSpeed >= 2.5 && rawSpeed <= 12;
 
         if (isDriving) {
-          if (elapsedMs >= 2000 || distanceDelta >= 8) {
+          if (elapsedMs >= 5000 || distanceDelta >= 15) {
             transmitLocation(userId, newLocation, rawSpeed);
           }
         } else if (isWalking) {
-          if (elapsedMs >= 2500 || distanceDelta >= 4) {
+          if (elapsedMs >= 10_000 || distanceDelta >= 10) {
             transmitLocation(userId, newLocation, rawSpeed);
           }
         } else {
-          if (elapsedMs >= 3000 || distanceDelta >= 2) {
+          if (elapsedMs >= 60_000 || distanceDelta >= 10) {
             transmitLocation(userId, newLocation, rawSpeed);
           }
         }
       }
     );
 
-    // 7. Heartbeat activo de reposo en primer plano (cada 3 segundos)
+    // 7. Heartbeat de reposo en primer plano (evita escribir cada 3s cuando no hay movimiento)
     foregroundHeartbeatTimer = setInterval(async () => {
+      const activeSchedule = await readCachedGpsSchedule();
+      if (!isWithinGpsSchedule(activeSchedule)) {
+        await pauseLiveTrackingForSchedule();
+        return;
+      }
       const elapsed = Date.now() - lastSentTimestamp;
-      if (elapsed >= 3000 && currentTrackingUserId) {
+      if (elapsed >= 60_000 && currentTrackingUserId) {
         try {
           const freshPos = await Location.getCurrentPositionAsync({
             accuracy: Location.Accuracy.Balanced,
@@ -449,7 +607,7 @@ export async function startLiveTracking(userId: string): Promise<boolean> {
           // Heartbeat silencioso
         }
       }
-    }, 3000);
+    }, 15_000);
 
     return true;
   } catch (err) {
@@ -462,67 +620,53 @@ export async function startLiveTracking(userId: string): Promise<boolean> {
  * Detiene el rastreo y marca al usuario como desconectado
  */
 export async function stopLiveTracking() {
-  stopActivityRecognition();
-  globalKalmanFilter.reset();
+  desiredTrackingUserId = null;
 
-  if (foregroundHeartbeatTimer) {
-    clearInterval(foregroundHeartbeatTimer);
-    foregroundHeartbeatTimer = null;
+  if (scheduleMonitorTimer) {
+    clearInterval(scheduleMonitorTimer);
+    scheduleMonitorTimer = null;
   }
 
-  if (activeBatterySubscription) {
-    activeBatterySubscription.remove();
-    activeBatterySubscription = null;
+  if (scheduleListenerUnsub) {
+    scheduleListenerUnsub();
+    scheduleListenerUnsub = null;
   }
 
-  if (activeBatteryLevelSubscription) {
-    activeBatteryLevelSubscription.remove();
-    activeBatteryLevelSubscription = null;
-  }
-
-  if (batteryTelemetryTimer) {
-    clearInterval(batteryTelemetryTimer);
-    batteryTelemetryTimer = null;
-  }
-
-  if (activeLocationSubscription) {
-    activeLocationSubscription.remove();
-    activeLocationSubscription = null;
-  }
-
-  try {
-    const isRegistered = await TaskManager.isTaskRegisteredAsync(BACKGROUND_LOCATION_TASK);
-    if (isRegistered) {
-      await Location.stopLocationUpdatesAsync(BACKGROUND_LOCATION_TASK);
-    }
-  } catch {}
-
-  if (currentTrackingUserId) {
+  if (scheduleRealtimeChannel) {
     try {
-      await supabase
-        .from('ubicaciones_usuarios')
-        .update({ en_linea: false, updated_at: new Date().toISOString() })
-        .eq('usuario_id', currentTrackingUserId);
+      void supabase.removeChannel(scheduleRealtimeChannel);
     } catch {}
-    currentTrackingUserId = null;
+    scheduleRealtimeChannel = null;
   }
+
+  await clearActiveTrackersOnly(currentTrackingUserId);
 }
 
-// Reactivar de forma transparente si la app regresa al primer plano sin spamear diálogos
+// Reactivar o pausar de forma transparente según horario cuando la app regresa al primer plano
 let appStateDebounceTimer: ReturnType<typeof setTimeout> | null = null;
 if (Platform.OS !== 'web') {
   AppState.addEventListener('change', async (nextState) => {
-    if (nextState === 'active' && currentTrackingUserId) {
+    if (nextState === 'active' && desiredTrackingUserId) {
       if (appStateDebounceTimer) clearTimeout(appStateDebounceTimer);
       // Retardo de 1s para permitir que la Activity esté completamente estabilizada en primer plano
       // y evitar la excepción ForegroundServiceStartNotAllowedException de Android 14
       appStateDebounceTimer = setTimeout(async () => {
         try {
+          if (!desiredTrackingUserId) return;
+          const schedule = await refreshGpsScheduleFromServer();
+          if (!isWithinGpsSchedule(schedule)) {
+            await pauseLiveTrackingForSchedule();
+            return;
+          }
+          if (!currentTrackingUserId) {
+            await startLiveTracking(desiredTrackingUserId);
+            return;
+          }
           const bgStatus = await Location.getBackgroundPermissionsAsync().catch(() => ({ status: 'denied' }));
           if (bgStatus.status === 'granted') {
             const isRunning = await Location.hasStartedLocationUpdatesAsync(BACKGROUND_LOCATION_TASK).catch(() => false);
-            if (!isRunning && currentTrackingUserId) {
-              startLiveTracking(currentTrackingUserId);
+            if (!isRunning && desiredTrackingUserId) {
+              startLiveTracking(desiredTrackingUserId);
             }
           }
         } catch {}

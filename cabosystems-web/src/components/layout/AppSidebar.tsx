@@ -17,12 +17,13 @@ import {
   Globe,
   ListTodo,
   CalendarDays,
-  Building2,
+  Folder,
   ShieldCheck,
 } from 'lucide-react';
 import { useLanguage } from '../../context/LanguageContext';
 import { useSectionResources, canSpeculate } from '../../context/SectionResources';
 import { preloadView } from '../../lib/viewModules';
+import { isTaskManagerRole } from '../../lib/taskProgressAccess';
 
 export const AppSidebar: React.FC = () => {
   const resources = useSectionResources();
@@ -83,24 +84,30 @@ export const AppSidebar: React.FC = () => {
     action: () => void;
   }
 
+  const canViewAdminSections = isTaskManagerRole(adminProfile);
+
   const navItems: NavItem[] = [
     {
       id: 'directorio-proyectos',
       name: t('Proyectos'),
-      icon: <Building2 size={20} className="shrink-0" />,
+      icon: <Folder size={20} className="shrink-0" />,
       action: () => setActiveItem('directorio-proyectos'),
     },
+    ...(canViewAdminSections
+      ? [
+          {
+            id: 'radar',
+            name: t('sidebar.radar'),
+            icon: <Map size={20} className="shrink-0" />,
+            action: () => setActiveItem('radar'),
+          },
+        ]
+      : []),
     {
-      id: 'radar',
-      name: t('sidebar.radar'),
-      icon: <Map size={20} className="shrink-0" />,
-      action: () => setActiveItem('radar'),
-    },
-    {
-      id: 'proyectos',
-      name: t('sidebar.projects'),
+      id: 'tasks',
+      name: 'Tasks',
       icon: <ListTodo size={20} className="shrink-0" />,
-      action: () => setActiveItem('proyectos'),
+      action: () => setActiveItem('tasks'),
     },
     {
       id: 'agenda',
@@ -114,14 +121,18 @@ export const AppSidebar: React.FC = () => {
       icon: <ShieldCheck size={20} className="shrink-0" />,
       action: () => setActiveItem('garantias'),
     },
-    {
-      id: 'colaboradores',
-      name: language === 'es' ? t("Equipo") : 'Team',
-      icon: <GroupIcon size={20} className="shrink-0" />,
-      action: () => {
-        setActiveItem('colaboradores');
-      },
-    },
+    ...(canViewAdminSections
+      ? [
+          {
+            id: 'colaboradores',
+            name: language === 'es' ? t("Equipo") : 'Team',
+            icon: <GroupIcon size={20} className="shrink-0" />,
+            action: () => {
+              setActiveItem('colaboradores');
+            },
+          },
+        ]
+      : []),
     {
       id: 'chat',
       name: t('sidebar.chat'),

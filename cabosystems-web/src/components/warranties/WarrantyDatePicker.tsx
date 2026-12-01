@@ -12,6 +12,7 @@ interface WarrantyDatePickerProps {
   compact?: boolean;
   todayKey?: string;
   className?: string;
+  triggerClassName?: string;
 }
 
 const MONTH_NAMES_ES = [
@@ -43,6 +44,7 @@ export function WarrantyDatePicker({
   compact = false,
   todayKey,
   className = '',
+  triggerClassName = '',
 }: WarrantyDatePickerProps) {
   const isEn = locale.startsWith('en');
   const uid = useId();
@@ -52,6 +54,7 @@ export function WarrantyDatePicker({
 
   const [open, setOpen] = useState(false);
   const [openedUpwards, setOpenedUpwards] = useState(false);
+  const [detached, setDetached] = useState(false);
 
   // Parse initial selected date or default to today
   const today = useMemo(() => {
@@ -97,6 +100,8 @@ export function WarrantyDatePicker({
       if (!anchor || !panel) return;
 
       const width = Math.min(layout.width - 20, Math.max(220, Math.round(anchor.width)));
+      const isDetached = width > Math.round(anchor.width) + 2;
+      setDetached(isDetached);
       panel.style.width = `${width}px`;
 
       const measuredHeight = panel.offsetHeight || 276;
@@ -106,9 +111,10 @@ export function WarrantyDatePicker({
       setOpenedUpwards(upwards);
 
       const left = Math.max(10, Math.min(anchor.left, layout.width - width - 10));
+      const gap = isDetached ? 6 : -1;
       const top = upwards
-        ? Math.max(10, anchor.top - measuredHeight + 1)
-        : Math.min(layout.height - measuredHeight - 10, anchor.bottom - 1);
+        ? Math.max(10, anchor.top - measuredHeight - gap)
+        : Math.min(layout.height - measuredHeight - 10, anchor.bottom + gap);
 
       panel.style.left = `${left}px`;
       panel.style.top = `${top}px`;
@@ -233,19 +239,19 @@ export function WarrantyDatePicker({
     }).format(dateObj);
   }, [parsedValue, locale]);
 
-  const isTodaySelected = parsedValue?.key === today.key;
-
   return (
     <div className={`relative ${className}`}>
       <div
         ref={triggerRef}
         className={`flex ${compact ? 'h-8 gap-0.5 pl-2 pr-0.5 text-[11.5px]' : 'h-11 gap-1 pl-3 pr-1.5 text-sm'} w-full items-center border bg-white transition-colors ${
           open
-            ? openedUpwards
+            ? detached
+              ? 'rounded-lg border-brand-500 ring-2 ring-brand-500/15'
+              : openedUpwards
               ? 'rounded-b-lg rounded-t-none border-brand-500 ring-2 ring-brand-500/15'
               : 'rounded-t-lg rounded-b-none border-brand-500 ring-2 ring-brand-500/15'
             : 'rounded-lg border-slate-200 hover:border-slate-300 focus-within:border-brand-500 focus-within:ring-2 focus-within:ring-brand-500/15'
-        } ${disabled ? 'cursor-not-allowed opacity-50 bg-slate-50' : ''}`}
+        } ${disabled ? 'cursor-not-allowed opacity-50 bg-slate-50' : ''} ${triggerClassName}`}
       >
         <button
           ref={dateButtonRef}
@@ -263,17 +269,6 @@ export function WarrantyDatePicker({
         </button>
 
         <div className="flex shrink-0 items-center gap-0.5 text-slate-400">
-          <button
-            type="button"
-            disabled={disabled}
-            aria-pressed={isTodaySelected}
-            onClick={chooseToday}
-            className={`${compact ? 'h-6 px-1 text-[10.5px]' : 'h-7 px-2.5 text-xs'} shrink-0 rounded-md bg-white text-slate-900 transition-colors hover:bg-slate-100 ${
-              isTodaySelected ? 'font-bold' : 'font-semibold'
-            } ${disabled ? 'cursor-not-allowed' : 'cursor-pointer'}`}
-          >
-            {isEn ? 'Today' : 'Hoy'}
-          </button>
           <button
             type="button"
             disabled={disabled}
@@ -306,10 +301,12 @@ export function WarrantyDatePicker({
             role="dialog"
             aria-modal="true"
             aria-label={isEn ? 'Choose date' : 'Seleccionar fecha'}
-            className={`fixed z-[1300] border border-brand-500 bg-white p-2.5 shadow-lg ${
-              openedUpwards
-                ? 'rounded-t-lg rounded-b-none border-b-0'
-                : 'rounded-b-lg rounded-t-none border-t-0'
+            className={`fixed z-[1300] bg-white p-2.5 shadow-lg ${
+              detached
+                ? 'rounded-xl border border-slate-200'
+                : openedUpwards
+                ? 'rounded-t-lg rounded-b-none border border-brand-500 border-b-0'
+                : 'rounded-b-lg rounded-t-none border border-brand-500 border-t-0'
             }`}
             style={{ visibility: 'hidden' }}
           >

@@ -14,6 +14,18 @@ function reportDate(value: string, en: boolean) {
   }).format(date);
 }
 
+function printDateFooterLabel(en: boolean, printedAt = new Date()) {
+  const formatted = new Intl.DateTimeFormat(en ? 'en-US' : 'es-MX', {
+    day: 'numeric',
+    month: 'short',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+    timeZone: 'America/Mazatlan',
+  }).format(printedAt);
+  return `${en ? 'Print date' : 'Fecha de impresión'}: ${formatted}`;
+}
+
 function activityName(row: TaskActivity, en: boolean) {
   if (row.accion === 'subtarea' && row.subtarea_titulo) {
     return `${en ? 'Subtask' : 'Subtarea'}\n${row.subtarea_titulo}`;
@@ -125,7 +137,7 @@ export async function taskReportExcel(report: TaskReport, en: boolean): Promise<
   }
 
   sheet.pageSetup.margins = { left: 0.35, right: 0.35, top: 0.5, bottom: 0.5, header: 0.2, footer: 0.2 };
-  sheet.headerFooter.oddFooter = '&LCaboSystems Field Service&R&P / &N';
+  sheet.headerFooter.oddFooter = `&LCaboSystems Field Service&C${printDateFooterLabel(en)}&R&P / &N`;
   sheet.pageSetup.printArea = `A1:E${Math.max(sheet.rowCount, 1)}`;
 
   const buffer = await workbook.xlsx.writeBuffer();
@@ -189,12 +201,14 @@ export async function taskReportPdf(report: TaskReport, en: boolean): Promise<Bl
   }
 
   if (!sections.length) drawHeader();
+  const printFooter = printDateFooterLabel(en);
   for (let page = 1; page <= doc.getNumberOfPages(); page++) {
     doc.setPage(page);
     doc.setFont('helvetica', 'normal');
     doc.setFontSize(8);
     doc.setTextColor(52, 62, 72);
     doc.text('CaboSystems Field Service', 14, 202);
+    doc.text(printFooter, pageWidth / 2, 202, { align: 'center' });
     doc.text(`${en ? 'Page' : 'Página'} ${page} / ${doc.getNumberOfPages()}`, 283, 202, { align: 'right' });
   }
   return doc.output('blob');

@@ -40,12 +40,21 @@ const FleetMapPanel = React.memo(function FleetMapPanel({ query, overlayTop, act
     if (!active) return;
     setLoading(true);
     void load();
-    const stopPolling = startForegroundPolling(load, 15_000);
+    let realtimeTimer: ReturnType<typeof setTimeout> | undefined;
+    const scheduleLoad = () => {
+      if (realtimeTimer) return;
+      realtimeTimer = setTimeout(() => {
+        realtimeTimer = undefined;
+        void load();
+      }, 2_500);
+    };
+    const stopPolling = startForegroundPolling(load, 30_000);
     const channelName = `mobile-radar-ubicaciones-en-vivo-${Date.now()}-${requestGeneration.current}`;
     const channel = supabase.channel(channelName)
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'ubicaciones_usuarios' }, load).subscribe();
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'ubicaciones_usuarios' }, scheduleLoad).subscribe();
     return () => {
       requestGeneration.current += 1;
+      if (realtimeTimer) clearTimeout(realtimeTimer);
       stopPolling();
       void supabase.removeChannel(channel);
     };
@@ -80,7 +89,11 @@ export const TrackingSurface = React.memo(function TrackingSurface() {
 
   return <View style={styles.screen}>
     <View style={styles.panel}>
-      {view === 'map' ? <FleetMapPanel query={query} overlayTop={contentTop + 6} active={isMapsActive} /> : null}
+      {/* El panel del mapa se mantiene montado también en la vista "checks"
+          (debajo del contenido blanco) para no recrear el MapView al volver.
+          Solo se desmonta en "history" porque MobileRouteHistory monta su
+          propio mapa y no queremos dos Google Maps vivos a la vez. */}
+      {view !== 'history' ? <FleetMapPanel query={query} overlayTop={contentTop + 6} active={isMapsActive && view === 'map'} /> : null}
       {view === 'checks' ? <View style={[styles.contentPanel, { paddingTop: contentTop + 10 }]}><ChecksHistoryContent embedded searchQuery={query} /></View> : null}
       {view === 'history' ? <View style={[styles.mapWrapper, styles.overlayPanel]}><MobileRouteHistory searchQuery={query} overlayTop={contentTop + 6} /></View> : null}
     </View>
@@ -101,21 +114,40 @@ export const TrackingSurface = React.memo(function TrackingSurface() {
 });
 
 /**
- * La escena de Tracking monta el mapa dentro del propio navegador de pestañas.
+ * Capa persistente con el mapa de Tracking.
  *
- * Antes el mapa se renderizaba como capa persistente FUERA del navigator y todas las
- * escenas quedaban translúcidas para dejarle ver el fondo. Como React Navigation
- * mantiene montadas las escenas inactivas (detachInactiveScreens={false}), su
- * contenido se pintaba encima del mapa: era el "logo fantasma" que se veía al
- * entrar por primera vez a Tracking. Renderizando el mapa dentro de su escena,
- * la escena enfocada queda por encima de las inactivas y el fantasma desaparece.
+ * _layout.tsx la monta dentro del render de la barra de pestañas, de modo que
+ * se dibuja encima de las escenas y debajo de los botones, y nunca se
+ * desmonta: con detachInactiveScreens={true} la escena se destruye al cambiar
+ * de pestaña y el MapView nativo se recrea con un destello gris (#E9EEF2)
+ * antes de que Google recupere los tiles. Aquí solo se oculta con opacity 0
+ * cuando Tracking no está activo, para que los tiles sigan tibios.
+ */
+export const TrackingMapLayer = React.memo(function TrackingMapLayer({ active }: { active: boolean }) {
+  return (
+    <View
+      aria-hidden={!active}
+      pointerEvents={active ? 'auto' : 'none'}
+      style={[styles.layer, !active && styles.layerHidden]}
+    >
+      <TrackingSurface />
+    </View>
+  );
+});
+
+/**
+ * La escena de Tracking es solo el selector de pestaña: cabecera y mapa viven
+ * en TrackingMapLayer (capa persistente fuera del navegador, ver arriba), que
+ * se pinta encima de esta escena mientras la pestaña está activa.
  */
 export default function TrackingTab() {
-  return <TrackingSurface />;
+  return <View style={styles.screen} />;
 }
 
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: '#E9EEF2' },
+  layer: { ...StyleSheet.absoluteFill },
+  layerHidden: { opacity: 0 },
   panel: { ...StyleSheet.absoluteFill, flex: 1, width: '100%', height: '100%' },
   mapWrapper: { flex: 1, width: '100%', height: '100%' },
   overlayPanel: { ...StyleSheet.absoluteFill },
@@ -151,8 +183,8 @@ const styles = StyleSheet.create({
     gap: 8,
     borderWidth: 1,
     borderColor: '#E2E8F0',
-    borderRadius: 12,
-    paddingHorizontal: 12,
+    borderRadius: 999,
+    paddingHorizontal: 14,
     backgroundColor: '#F8FAFC',
   },
   searchInput: { flex: 1, minWidth: 0, paddingVertical: 0, fontFamily: 'Outfit_500Medium', fontSize: 13, color: '#1E293B' },

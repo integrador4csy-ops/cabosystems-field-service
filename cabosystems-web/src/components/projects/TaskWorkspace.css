@@ -24,6 +24,12 @@
 .task-location-group li button { width: 100%; min-height:40px; padding: 7px 9px; }
 .task-location-group li button svg { flex-shrink: 0; color: var(--color-slate-500); }
 .task-location-group li button > span { overflow-wrap: anywhere; }
+.task-location-folder-item { margin-top: 2px; }
+.task-location-subfolder-btn { display: flex; align-items: center; justify-content: space-between; width: 100%; min-height: 36px; padding: 6px 8px; border-radius: 6px; font-size: 12.5px; font-weight: 500; color: #475467; background: transparent; cursor: pointer; transition: background 120ms ease; }
+.task-location-subfolder-btn:hover { background: #f1f5f9; color: #0f172a; }
+.task-location-subfolder-btn.has-selected-villa { background: #fffaf5; color: #0f172a; font-weight: 600; }
+.task-location-subfolder-btn > span:first-of-type { flex: 1; min-width: 0; margin-left: 6px; text-align: left; }
+.task-location-nested-list { margin: 2px 0 4px 12px; padding: 0 0 0 8px; border-left: 1.5px solid #fed7aa; list-style: none; }
 .task-location-context { display: flex; min-height:78px; box-sizing:border-box; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; padding: 16px 20px; border-bottom:1px solid var(--color-slate-200); color: var(--color-slate-800); font-size: 14px; font-weight: 500; }
 .task-workspace-split .task-location-context { padding-bottom:16px; }
 .task-location-context > span { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
@@ -47,36 +53,40 @@
   .task-location-context { min-height:0; padding:12px 16px; }
 }
 
-.task-progress-overlay { position: fixed; inset: 0; z-index: 1200; display: grid; place-items: center; padding: 20px; background: rgb(15 23 42 / 48%); }
-.task-progress-dialog { width: min(100%, 560px); max-height: min(760px, calc(100vh - 40px)); overflow: auto; border-radius: 16px; padding: 20px; background: #fff; box-shadow: 0 24px 70px rgb(15 23 42 / 24%); }
-.task-progress-dialog > header { display: flex; justify-content: space-between; gap: 16px; align-items: flex-start; }
-.task-progress-dialog > header h3 { min-width: 0; overflow-wrap: anywhere; color: var(--color-slate-900); font-size: 19px; font-weight: 700; line-height: 1.25; }
-.task-progress-dialog > header button { display: grid; width: 34px; height: 34px; flex: 0 0 auto; place-items: center; border-radius: 9px; color: var(--color-slate-500); }
-.task-progress-dialog > header button:hover { background: var(--color-slate-100); color: var(--color-slate-800); }
+.task-progress-overlay { position: fixed; inset: 0; z-index: var(--csy-modal-z, 10000); display: grid; place-items: center; padding: 16px; background: var(--csy-modal-backdrop, rgba(15, 23, 42, 0.45)); backdrop-filter: var(--csy-modal-blur, blur(2px)); -webkit-backdrop-filter: var(--csy-modal-blur, blur(2px)); }
+.task-progress-dialog { width: min(100%, 560px); max-height: min(760px, calc(100vh - 32px)); overflow: auto; border-radius: var(--csy-modal-radius, 20px); border: var(--csy-modal-border, 1px solid rgba(0, 0, 0, 0.08)); padding: 20px 24px; background: #fff; box-shadow: var(--csy-modal-shadow, 0 16px 40px -8px rgba(0, 0, 0, 0.22)); }
+.task-progress-dialog > header { display: flex; justify-content: space-between; gap: 16px; align-items: flex-start; padding-bottom: 12px; border-bottom: var(--csy-modal-divider, 1px solid #f1f5f9); }
+.task-progress-dialog > header h3 { min-width: 0; overflow-wrap: anywhere; color: var(--color-slate-900); font-size: 17px; font-weight: 700; line-height: 1.25; }
+.task-progress-dialog > header button { display: grid; width: 32px; height: 32px; flex: 0 0 auto; place-items: center; border-radius: 9999px; color: var(--color-slate-600); transition: background-color 120ms ease, color 120ms ease; }
+.task-progress-dialog > header button:hover { background: var(--color-slate-100); color: var(--color-slate-900); }
 .task-progress-action { margin: 14px 0 16px; border: 1px solid var(--color-brand-200); padding: 8px 11px; border-radius: 8px; background: var(--color-brand-50); color: var(--color-slate-700); font-size: 13px; font-weight: 600; }
 .task-progress-comment, .task-progress-photo { display: grid; gap: 7px; margin-top: 14px; color: var(--color-slate-700); font-size: 13px; font-weight: 600; }
-.task-progress-comment textarea { width: 100%; resize: vertical; min-height: 96px; border: 1px solid var(--color-slate-300); border-radius: 12px; padding: 11px 12px; color: var(--color-slate-900); font: inherit; font-size: 16px; font-weight: 400; outline: none; }
-.task-progress-comment textarea:focus { border-color: var(--color-brand-500); box-shadow: 0 0 0 3px rgb(247 140 38 / 14%); }
+.task-progress-comment textarea { width: 100%; resize: vertical; min-height: 96px; border: 1px solid var(--color-slate-200); border-radius: 10px; padding: 11px 12px; color: var(--color-slate-900); font: inherit; font-size: 14px; font-weight: 400; outline: none; }
+.task-progress-comment textarea:focus { border-color: var(--color-brand-500); box-shadow: 0 0 0 2px rgb(247 140 38 / 18%); }
 .task-progress-comment small, .task-progress-photo small { justify-self: end; color: var(--color-slate-500); font-size: 11px; font-weight: 400; }
 .task-progress-photo-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
-.task-progress-photo-actions button, .task-progress-preview button { display: flex; min-height: 42px; align-items: center; justify-content: center; gap: 8px; border: 1px solid var(--color-slate-300); border-radius: 11px; color: var(--color-slate-700); background: #fff; font-size: 12px; font-weight: 600; }
+.task-progress-photo-actions button, .task-progress-preview button { display: flex; min-height: 40px; align-items: center; justify-content: center; gap: 8px; border: 1px solid var(--color-slate-200); border-radius: 10px; color: var(--color-slate-700); background: #fff; font-size: 12px; font-weight: 600; }
 .task-progress-photo-actions button:hover, .task-progress-preview button:hover { border-color: var(--color-brand-400); color: var(--color-brand-700); background: var(--color-brand-50); }
-.task-progress-preview { position: relative; overflow: hidden; border: 1px solid var(--color-slate-200); border-radius: 13px; background: var(--color-slate-50); }
+.task-progress-preview { position: relative; overflow: hidden; border: 1px solid var(--color-slate-200); border-radius: 12px; background: var(--color-slate-50); }
 .task-progress-preview img { display: block; width: 100%; max-height: 260px; object-fit: contain; }
-.task-progress-preview button { position: absolute; right: 9px; bottom: 9px; min-height: 34px; padding: 0 11px; box-shadow: 0 2px 8px rgb(15 23 42 / 12%); }
+.task-progress-preview button { position: absolute; right: 9px; bottom: 9px; min-height: 34px; padding: 0 12px; border-radius: 9999px; box-shadow: 0 2px 8px rgb(15 23 42 / 12%); }
 .task-progress-error { margin-top: 12px; border-radius: 9px; padding: 9px 11px; color: #991b1b; background: #fef2f2; font-size: 12px; }
-.task-progress-dialog > footer { position: sticky; bottom: -20px; display: flex; justify-content: flex-end; gap: 9px; margin-top: 20px; border-top: 1px solid var(--color-slate-100); padding: 15px 0 20px; background: #fff; }
-.task-progress-dialog > footer button { display: inline-flex; min-height: 40px; align-items: center; justify-content: center; gap: 7px; border: 1px solid var(--color-slate-300); border-radius: 10px; padding: 0 15px; color: var(--color-slate-700); font-size: 13px; font-weight: 650; }
-.task-progress-dialog > footer .task-progress-submit { border-color: var(--color-brand-500); color: #fff; background: var(--color-brand-500); }
+.task-progress-dialog > footer { position: sticky; bottom: -20px; display: flex; justify-content: flex-end; gap: 10px; margin-top: 20px; border-top: var(--csy-modal-divider, 1px solid #f1f5f9); padding: 14px 0 20px; background: #fff; }
+.task-progress-dialog > footer button { display: inline-flex; height: 38px; min-height: 38px; align-items: center; justify-content: center; gap: 7px; border: 0; border-radius: 9999px; padding: 0 16px; background: transparent; color: var(--color-slate-600); font-size: 13.5px; font-weight: 500; transition: background-color 120ms ease, color 120ms ease; }
+.task-progress-dialog > footer button:hover:not(:disabled) { background: var(--color-slate-100); color: var(--color-slate-900); }
+.task-progress-dialog > footer .task-progress-submit { padding: 0 22px; color: #fff; background: var(--color-brand-500); font-weight: 600; box-shadow: 0 2px 6px rgba(247, 140, 38, 0.28); }
+.task-progress-dialog > footer .task-progress-submit:hover:not(:disabled) { background: var(--color-brand-600); color: #fff; box-shadow: 0 3px 8px rgba(247, 140, 38, 0.36); }
 .task-progress-dialog > footer button:disabled { cursor: wait; opacity: .58; }
 .task-progress-dialog button:focus-visible, .task-progress-history a:focus-visible { outline: 3px solid rgb(247 140 38 / 28%); outline-offset: 2px; }
-.task-progress-history { margin-top: 14px; border-top: 1px solid var(--color-slate-200); padding-top: 13px; }
-.task-progress-history h5 { color: var(--color-slate-800); font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: .05em; }
+.task-progress-history { margin-top: 8px; border-top: 1px solid var(--color-slate-200); padding-top: 8px; }
+.task-progress-history-toggle { display: flex; width: 100%; align-items: center; justify-content: space-between; gap: 8px; padding: 0; border: 0; background: transparent; color: var(--color-slate-500); cursor: pointer; text-align: left; }
+.task-progress-history-toggle:hover h5, .task-progress-history-toggle:hover svg { color: var(--color-slate-900); }
+.task-progress-history h5 { color: var(--color-slate-700); font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .05em; }
 .task-progress-history > p { display: flex; align-items: center; gap: 7px; margin-top: 10px; color: var(--color-slate-500); font-size: 12px; }
 .task-progress-history ol { display: grid; gap: 9px; margin-top: 10px; }
 .task-progress-history li { border: 1px solid var(--color-slate-200); border-radius: 12px; padding: 10px; background: #fff; }
 .task-progress-history li > div { display: flex; justify-content: space-between; gap: 12px; color: var(--color-slate-700); font-size: 11px; }
-.task-progress-history time { color: var(--color-slate-500); }
+.task-progress-history time { color: var(--color-slate-500); white-space: nowrap; flex-shrink: 0; }
 .task-progress-history li > p { margin-top: 4px; color: var(--color-slate-700); font-size: 12px; }
 .task-progress-history blockquote { margin-top: 7px; border-left: 1px solid var(--color-brand-400); padding-left: 8px; color: var(--color-slate-600); font-size: 12px; white-space: pre-wrap; }
 .task-progress-history > p button { min-height: 32px; margin-left: 6px; border: 1px solid var(--color-slate-300); border-radius: 8px; padding: 0 10px; color: var(--color-slate-700); background: #fff; font-weight: 650; }
@@ -102,14 +112,16 @@
 .workspace-primary:hover { background: var(--color-brand-600); border-color: var(--color-brand-600); }
 .workspace-icon:disabled { opacity: .45; cursor: wait; }
 .workspace-toolbar, .agenda-toolbar { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; min-height: 56px; padding: 0 16px; border-bottom: 1px solid var(--color-slate-200); }
-.workspace-view-switch { display: inline-flex; align-items: stretch; gap: 20px; }
-.workspace-view-switch button { display: inline-flex; align-items: center; gap: 7px; min-height: 56px; border-bottom: 2px solid transparent; font-size: 13px; font-weight: 500; color: var(--color-slate-500); white-space: nowrap; }
-.workspace-view-switch button[aria-pressed="true"] { border-color: var(--color-brand-500); color: var(--color-brand-800); }
+.agenda-toolbar-compact { min-height: 42px; padding: 4px 16px; border-bottom: 1px solid var(--color-slate-100); }
+.workspace-view-switch { display: inline-flex; align-items: center; gap: 8px; }
+.workspace-view-switch button { display: inline-flex; align-items: center; gap: 7px; padding: 6px 10px; border-radius: 8px; border-bottom: 2px solid transparent; font-size: 13px; font-weight: 500; color: var(--color-slate-500); white-space: nowrap; transition: background-color 150ms, color 150ms; }
+.workspace-view-switch button:hover { color: var(--color-slate-800); }
+.workspace-view-switch button[aria-pressed="true"] { background-color: #fff7ed; border-color: var(--color-brand-500); color: var(--color-brand-600); }
 .workspace-view-switch button span { font-size: 11px; font-variant-numeric: tabular-nums; color: var(--color-slate-500); }
 .workspace-count, .workspace-description { color: var(--color-slate-500); font-size: 12px; }
 .task-workspace-toolbar { min-height: 48px; gap: 8px 16px; }
-.task-workspace-toolbar .workspace-view-switch { gap: 16px; }
-.task-workspace-toolbar .workspace-view-switch button { min-height: 48px; }
+.task-workspace-toolbar .workspace-view-switch { gap: 8px; }
+.task-workspace-toolbar .workspace-view-switch button { min-height: 36px; }
 .workspace-toolbar-options { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: 8px 12px; margin-left: auto; }
 .workspace-toolbar-options .workspace-count { white-space: nowrap; font-variant-numeric: tabular-nums; }
 .workspace-compact-filters { display: flex; align-items: center; gap: 6px; padding: 6px 0; }
@@ -140,12 +152,13 @@
   .workspace-compact-filters .app-select-trigger, .workspace-compact-reset, .workspace-sort-switch { min-height: 36px; height: 36px; }
   .workspace-sort-switch { width: 36px; }
 }
-.workspace-status-tabs { display: flex; flex-shrink: 0; gap: 24px; padding: 0 16px; overflow-x: auto; border-bottom: 1px solid var(--color-slate-200); scrollbar-width: thin; }
-.workspace-status-tabs button { display: inline-flex; align-items: center; flex-shrink: 0; gap: 8px; min-height: 44px; border-bottom: 2px solid transparent; color: var(--color-slate-600); font-size: 13px; font-weight: 500; white-space: nowrap; }
-.workspace-status-tabs button:hover { color: var(--color-slate-800); }
-.workspace-status-tabs button[aria-pressed="true"] { border-bottom-color: var(--color-brand-500); color: var(--color-brand-800); }
+.workspace-status-tabs { display: flex; flex-shrink: 0; gap: 20px; padding: 0 20px; overflow-x: auto; border-bottom: 1px solid var(--color-slate-200); background: #fff; scrollbar-width: thin; }
+.workspace-status-tabs button { display: inline-flex; align-items: center; flex-shrink: 0; gap: 7px; min-height: 48px; padding: 0 2px; border-bottom: 2px solid transparent; color: #64748b; font-size: 13.5px; font-weight: 500; white-space: nowrap; transition: color 140ms ease, border-color 140ms ease; }
+.workspace-status-tabs button:hover { color: #0f172a; }
+.workspace-status-tabs button[aria-pressed="true"] { border-bottom-color: var(--color-brand-500, #f78c26); color: #0f172a; font-weight: 600; }
 .workspace-status-tabs button:focus-visible { outline: 2px solid var(--color-brand-700); outline-offset: -4px; }
-.workspace-status-tabs button span { color: var(--color-slate-500); font-size: 11px; font-variant-numeric: tabular-nums; }
+.workspace-status-tabs button span { min-width: 20px; padding: 1.5px 7px; border-radius: 9999px; background: #f1f5f9; color: #475569; font-size: 11px; font-weight: 600; font-variant-numeric: tabular-nums; text-align: center; }
+.workspace-status-tabs button[aria-pressed="true"] span { background: #fff7ed; color: #c2410c; border: 1px solid #fed7aa; }
 .workspace-task-list { display: flex; flex: 1; flex-direction: column; min-height: 0; gap: 12px; overflow-y: auto; padding: 16px; }
 .workspace-empty { display: flex; flex: 1; align-items: center; justify-content: center; flex-direction: column; gap: 10px; padding: 28px 16px; text-align: center; font-size: 13px; color: var(--color-slate-500); }
 .workspace-error { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 16px; background: #fef2f2; color: #b91c1c; font-size: 13px; }
@@ -197,7 +210,7 @@
 .agenda-calendar-status { width: 6px; height: 6px; flex-shrink: 0; margin-top: 5px; border-radius: 50%; background: var(--color-slate-400); }
 .status-en_proceso .agenda-calendar-status { background: var(--color-brand-500); }
 .status-completada .agenda-calendar-status { background: #059669; }
-.agenda-calendar-task-copy { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.agenda-calendar-task-copy { display: flex; flex: 1; flex-direction: column; gap: 2px; min-width: 0; }
 .agenda-calendar-task-copy strong { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; color: var(--color-slate-800); font-size: 12px; font-weight: 500; line-height: 1.4; overflow-wrap: anywhere; }
 .agenda-calendar-task-copy > span { overflow: hidden; color: var(--color-slate-500); font-size: 10px; text-overflow: ellipsis; white-space: nowrap; }
 .agenda-month-more { align-self: flex-start; padding: 4px 6px; font-size: 11px; font-weight: 500; color: var(--color-brand-800); }
@@ -207,6 +220,17 @@
 .agenda-view-select { width: 144px; flex-shrink: 0; }
 .agenda-date-controls input { width: 144px; }
 .agenda-columns { display: flex; flex: 1; align-items: stretch; min-height: 0; overflow: auto; gap: 12px; padding: 16px; scrollbar-color: var(--color-slate-300) transparent; }
+.agenda-schedule-week { display: grid; grid-template-columns: repeat(5, minmax(170px, 1fr)); flex: 1; min-height: 0; overflow: auto; border-top: 1px solid var(--color-slate-200); background: #fff; scrollbar-color: var(--color-slate-300) transparent; }
+.agenda-schedule-col { display: flex; flex-direction: column; min-width: 0; min-height: 0; border-right: 1px solid var(--color-slate-200); background: #fff; }
+.agenda-schedule-col:last-child { border-right: 0; }
+.agenda-schedule-col-header { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; padding: 10px 8px 9px; border-bottom: 1px solid var(--color-slate-200); background: #fff; }
+.agenda-schedule-weekday { font-size: 11px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: var(--color-slate-500); }
+.agenda-schedule-col.is-today .agenda-schedule-weekday { color: var(--color-brand-600); }
+.agenda-schedule-daynum { display: inline-flex; align-items: center; justify-content: center; width: 32px; height: 32px; border-radius: 9999px; font-size: 18px; font-weight: 500; color: var(--color-slate-800); font-variant-numeric: tabular-nums; }
+.agenda-schedule-col.is-today .agenda-schedule-daynum { border: 2px solid var(--color-brand-500); color: var(--color-brand-600); font-weight: 600; }
+.agenda-schedule-col-actions { position: absolute; top: 8px; right: 8px; display: flex; align-items: center; gap: 4px; }
+.agenda-schedule-col:hover .agenda-create-task, .agenda-schedule-col:focus-within .agenda-create-task { opacity: 1; }
+.agenda-schedule-col-body { display: flex; flex: 1; flex-direction: column; gap: 6px; padding: 8px; min-height: 0; overflow-y: auto; scrollbar-width: thin; }
 .agenda-column { display: flex; flex: 1 0 230px; flex-direction: column; min-height: 0; border: 1px solid var(--color-slate-200); border-radius: 12px; background: var(--color-slate-50); overflow: hidden; }
 .agenda-column.is-today { border-color: var(--color-brand-200); }
 .agenda-column-header { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 14px 12px; border-bottom: 1px solid var(--color-slate-200); }

@@ -41,6 +41,16 @@ test('monthly reminders clamp short months without drifting and can repeat every
   assert.deepEqual(expandCompanyEvents([reminder({ fecha: '2027-01-31', repeticion: 'mensual' })], '2027-02-01', '2027-02-28').map((e) => e.occurrence_date), ['2027-02-28']);
 });
 
+test('annual events repeat each year on the same date and can repeat every N years', () => {
+  const series = reminder({ fecha: '2026-11-18', repeticion: 'anual' });
+  assert.deepEqual(expandCompanyEvents([series], '2026-01-01', '2029-12-31').map((e) => e.occurrence_date), ['2026-11-18', '2027-11-18', '2028-11-18', '2029-11-18']);
+  const every2 = reminder({ fecha: '2026-11-18', repeticion: 'anual', intervalo: 2 });
+  assert.deepEqual(expandCompanyEvents([every2], '2026-01-01', '2030-12-31').map((e) => e.occurrence_date), ['2026-11-18', '2028-11-18', '2030-11-18']);
+  const leap = reminder({ fecha: '2024-02-29', repeticion: 'anual' });
+  assert.deepEqual(expandCompanyEvents([leap], '2024-01-01', '2028-12-31').map((e) => e.occurrence_date), ['2024-02-29', '2025-02-28', '2026-02-28', '2027-02-28', '2028-02-29']);
+  assert.equal(validRecurrence(series), true);
+});
+
 test('one-off reminders stay single and invalid rules cannot be saved', () => {
   assert.deepEqual(expandCompanyEvents([reminder()], '2026-10-01', '2026-10-31').map((e) => e.occurrence_date), ['2026-10-19']);
   assert.equal(validRecurrence(reminder()), true);

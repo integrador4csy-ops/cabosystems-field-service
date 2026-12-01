@@ -38,11 +38,15 @@ import {
   Fingerprint,
   ScanFace,
   Globe,
+  Clock3,
 } from 'lucide-react-native';
 import { Colors, Spacing, BorderRadius, Shadow, Animation } from '@/constants/Theme';
 import { useAuth } from '@/lib/auth';
 import { useLanguage } from '@/lib/i18n';
 import { HeaderCaboSystems, useHeaderHeight } from '@/components/HeaderCaboSystems';
+import { GpsScheduleModal } from '@/components/GpsScheduleModal';
+import { DEFAULT_GPS_SCHEDULE, formatGpsScheduleBadge, type GpsTrackingSchedule } from '@/lib/gpsSchedule';
+import { readCachedGpsSchedule, refreshGpsScheduleFromServer, subscribeToGpsSchedule } from '@/lib/gpsScheduleStorage';
 import { supabase } from '@/lib/supabase';
 import { pickImageSafe } from '@/lib/mediaPicker';
 import { uploadAvatarImage } from '@/lib/avatarUpload';
@@ -104,8 +108,29 @@ export default function ProfileScreen() {
   const [logoutModalVisible, setLogoutModalVisible] = useState(false);
   const [supportModalVisible, setSupportModalVisible] = useState(false);
   const [languageModalVisible, setLanguageModalVisible] = useState(false);
+  const [gpsScheduleModalVisible, setGpsScheduleModalVisible] = useState(false);
+  const [gpsSchedule, setGpsSchedule] = useState<GpsTrackingSchedule>(DEFAULT_GPS_SCHEDULE);
+  const isAdmin = profile?.rol === 'admin';
   const [imageError, setImageError] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
+
+  useEffect(() => {
+    if (!isAdmin) return;
+    let active = true;
+    readCachedGpsSchedule().then((cached) => {
+      if (active) setGpsSchedule(cached);
+      return refreshGpsScheduleFromServer();
+    }).then((fresh) => {
+      if (active) setGpsSchedule(fresh);
+    }).catch(() => {});
+    const unsubscribe = subscribeToGpsSchedule((next) => {
+      if (active) setGpsSchedule(next);
+    });
+    return () => {
+      active = false;
+      unsubscribe();
+    };
+  }, [isAdmin]);
 
   // Foto de perfil: Priorizar la guardada en la base de datos (profiles.avatar_url)
   const avatarUrl =
@@ -148,12 +173,18 @@ export default function ProfileScreen() {
         return;
       }
 
-      const { error } = await supabase
+      const { data: updated, error } = await supabase
         .from('profiles')
         .update({ avatar_url: publicUrl })
-        .eq('id', user.id);
+        .eq('id', user.id)
+        .select('id, avatar_url')
+        .maybeSingle();
 
       if (error) throw error;
+      if (!updated) {
+        Alert.alert(tr("Error"), tr("No se pudo actualizar la foto de perfil en la base de datos."));
+        return;
+      }
 
       await refreshProfile();
       Alert.alert(tr("Éxito"), tr("Foto de perfil actualizada correctamente."));
@@ -489,6 +520,33 @@ export default function ProfileScreen() {
             </View>
             <ChevronRight size={17} color={Colors.textDisabled} />
           </Pressable>
+
+          {isAdmin ? (
+            <>
+              <View style={styles.menuDivider} />
+              <Pressable
+                style={({ pressed }) => [
+                  styles.menuItem,
+                  pressed && { opacity: 0.75, transform: [{ scale: Animation.pressScale }] },
+                ]}
+                onPress={() => setGpsScheduleModalVisible(true)}
+              >
+                <View style={styles.menuIconCircle}>
+                  <Clock3 size={20} color={Colors.primary} strokeWidth={2.2} />
+                </View>
+                <View style={styles.menuTexts}>
+                  <Text style={styles.menuTitle}>{tr('Horario de GPS')}</Text>
+                  <Text style={styles.menuSubtitle}>{tr('Aplica para toda la empresa')}</Text>
+                </View>
+                <View style={styles.languagePillBadge}>
+                  <Text style={styles.languagePillText}>
+                    {formatGpsScheduleBadge(gpsSchedule, language)}
+                  </Text>
+                </View>
+                <ChevronRight size={17} color={Colors.textDisabled} />
+              </Pressable>
+            </>
+          ) : null}
         </View>
 
         {/* Sección: SOPORTE Y SEGURIDAD */}
@@ -631,6 +689,12 @@ export default function ProfileScreen() {
         </View>
       </Modal>
       ) : null}
+
+      <GpsScheduleModal
+        visible={gpsScheduleModalVisible}
+        onClose={() => setGpsScheduleModalVisible(false)}
+        onSaved={(saved) => setGpsSchedule(saved)}
+      />
 
       {/* Modal Selector de Idioma (Español / Inglés) */}
       {languageModalVisible ? (
@@ -1052,11 +1116,13 @@ const styles = StyleSheet.create({
   },
   identityCard: {
     backgroundColor: '#FFFFFF',
-    borderRadius: 0,
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
     paddingVertical: Spacing.xl,
     paddingHorizontal: Spacing.md,
     alignItems: 'center',
-    marginBottom: Spacing.md,
+    marginBottom: Spacing.lg,
   },
   avatarContainer: {
     position: 'relative',
@@ -1066,24 +1132,24 @@ const styles = StyleSheet.create({
     width: 88,
     height: 88,
     borderRadius: 44,
-    borderWidth: 2.5,
-    borderColor: Colors.borderBrand,
-    backgroundColor: Colors.backgroundAlt,
+    borderWidth: 2,
+    borderColor: '#FED7AA',
+    backgroundColor: '#F8FAFC',
   },
   avatarFallback: {
     width: 88,
     height: 88,
     borderRadius: 44,
-    backgroundColor: '#FFFFFF',
+    backgroundColor: '#FFF7ED',
     justifyContent: 'center',
     alignItems: 'center',
-    borderWidth: 2,
-    borderColor: Colors.borderBrand,
+    borderWidth: 1.5,
+    borderColor: '#FED7AA',
   },
   avatarFallbackText: {
     fontFamily: 'Outfit_700Bold',
     fontSize: 30,
-    color: Colors.primary,
+    color: '#EA580C',
     letterSpacing: 1,
   },
   avatarCameraBadge: {
@@ -1124,16 +1190,14 @@ const styles = StyleSheet.create({
     gap: 6,
     paddingVertical: 5,
     paddingHorizontal: 14,
-    borderRadius: BorderRadius.full,
-    backgroundColor: '#FFFFFF',
-    borderWidth: 1,
-    borderColor: Colors.borderBrand,
+    borderRadius: 999,
+    backgroundColor: '#FFF7ED',
     marginBottom: 8,
   },
   roleChipText: {
     fontFamily: 'Outfit_600SemiBold',
-    fontSize: 11,
-    color: Colors.primary,
+    fontSize: 11.5,
+    color: '#EA580C',
     letterSpacing: 0.3,
   },
   emailRow: {
@@ -1144,34 +1208,36 @@ const styles = StyleSheet.create({
   emailText: {
     fontFamily: 'Outfit_400Regular',
     fontSize: 13,
-    color: Colors.textSecondary,
+    color: '#64748B',
   },
   sectionHeading: {
-    fontFamily: 'Outfit_700Bold',
-    fontSize: 11,
-    color: Colors.textSecondary,
-    letterSpacing: 1,
+    fontFamily: 'Outfit_600SemiBold',
+    fontSize: 11.5,
+    color: '#64748B',
+    letterSpacing: 0.8,
     marginBottom: Spacing.xs,
     marginLeft: Spacing.xs,
   },
   menuGroup: {
     backgroundColor: '#FFFFFF',
-    marginBottom: Spacing.md,
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    overflow: 'hidden',
+    marginBottom: Spacing.lg,
   },
   menuItem: {
     flexDirection: 'row',
     alignItems: 'center',
     paddingVertical: 14,
     paddingHorizontal: Spacing.md,
-    gap: Spacing.md,
+    gap: 14,
   },
   menuIconCircle: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
-    backgroundColor: Colors.primaryLight,
-    borderWidth: 1,
-    borderColor: Colors.borderBrand,
+    width: 40,
+    height: 40,
+    borderRadius: 12,
+    backgroundColor: '#FFF7ED',
     justifyContent: 'center',
     alignItems: 'center',
   },
@@ -1180,31 +1246,30 @@ const styles = StyleSheet.create({
   },
   menuTitle: {
     fontFamily: 'Outfit_600SemiBold',
-    fontSize: 14,
-    color: Colors.text,
+    fontSize: 14.5,
+    color: '#0F172A',
   },
   menuSubtitle: {
     fontFamily: 'Outfit_400Regular',
-    fontSize: 11.5,
-    color: Colors.textSecondary,
+    fontSize: 12,
+    color: '#64748B',
     marginTop: 2,
   },
   menuDivider: {
-    height: 0,
-    backgroundColor: Colors.borderLight,
-    marginLeft: 62,
+    height: 1,
+    backgroundColor: '#F1F5F9',
+    marginLeft: 70,
   },
   logoutMenuItem: {
-    backgroundColor: Colors.card,
+    backgroundColor: '#FFFFFF',
   },
   logoutIconCircle: {
-    backgroundColor: Colors.primaryLight,
-    borderColor: Colors.borderBrand,
+    backgroundColor: '#FEF2F2',
   },
   logoutText: {
     fontFamily: 'Outfit_600SemiBold',
-    fontSize: 14,
-    color: '#000000',
+    fontSize: 14.5,
+    color: '#DC2626',
   },
   brandFooter: {
     alignItems: 'center',

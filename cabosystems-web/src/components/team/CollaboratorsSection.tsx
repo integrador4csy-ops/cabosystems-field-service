@@ -15,6 +15,7 @@ import {
   Check,
   UserX,
   UserCheck,
+  UserMinus,
   AlertCircle,
   AlertTriangle,
   RefreshCw,
@@ -27,11 +28,13 @@ import '../AdminUsersModal.css';
 interface CollaboratorsSectionProps {
   active: boolean;
   onUserListChanged?: () => void;
+  onCountChange?: (count: number) => void;
 }
 
 export const CollaboratorsSection: React.FC<CollaboratorsSectionProps> = ({
   active,
   onUserListChanged,
+  onCountChange,
 }) => {
   const { t } = useTranslation();
   const { teamSearchQuery } = useSidebar();
@@ -73,12 +76,21 @@ export const CollaboratorsSection: React.FC<CollaboratorsSectionProps> = ({
   });
   const [confirmLoading, setConfirmLoading] = useState(false);
 
+  useEffect(() => {
+    if (cached) onCountChange?.(cached.length);
+  }, []);
+
   const loadData = useCallback(async (force = true) => {
     if (force) { resources.queries.invalidate('tasks'); resources.queries.invalidate('directory:true'); resources.queries.invalidate('directory:false'); }
     if (!hasLoaded.current) setLoading(true);
     try {
       const data = await resources.queries.load('collaborators', teamProfiles, force);
-      if (data) { setProfiles(data as Profile[]); hasLoaded.current = true; }
+      if (data) {
+        const list = data as Profile[];
+        setProfiles(list);
+        hasLoaded.current = true;
+        onCountChange?.(list.length);
+      }
     } catch (e: any) {
       console.error('Error fetching profiles:', e);
       setGlobalBanner({
@@ -89,7 +101,7 @@ export const CollaboratorsSection: React.FC<CollaboratorsSectionProps> = ({
       setLoading(false);
       resources.markReady();
     }
-  }, [t, resources]);
+  }, [t, resources, onCountChange]);
 
   useEffect(() => {
     if (active) {
@@ -252,38 +264,90 @@ export const CollaboratorsSection: React.FC<CollaboratorsSectionProps> = ({
     });
   };
 
-  // Reactivar
-  const handleReactivateUser = async (user: Profile) => {
-    try {
-      const { data: rpcData, error: rpcErr } = await supabase.rpc('admin_reactivar_colaborador', {
-        p_user_id: user.id,
-      });
+  // Suspender colaborador
+  const handleSuspendUser = (user: Profile) => {
+    setConfirmModal({
+      isOpen: true,
+      title: t("¿Suspender Colaborador?"),
+      message: t("¿Estás seguro de que deseas suspender a {value0}? El colaborador no podrá acceder a la plataforma ni a la aplicación móvil hasta que sea reactivado.", { value0: user.nombre || user.email || 'este usuario' }),
+      confirmLabel: t("Sí, Suspender"),
+      confirmVariant: 'warning',
+      onConfirm: async () => {
+        try {
+          const { data: rpcData, error: rpcErr } = await supabase.rpc('admin_suspender_colaborador', {
+            p_user_id: user.id,
+          });
 
-      if (rpcErr || (rpcData && !rpcData.success)) {
-        const { error: directErr } = await supabase
-          .from('profiles')
-          .update({ activo: true })
-          .eq('id', user.id);
+          if (rpcErr || (rpcData && !rpcData.success)) {
+            const { error: directErr } = await supabase
+              .from('profiles')
+              .update({ activo: false })
+              .eq('id', user.id);
 
-        if (directErr) throw new Error(rpcErr?.message || directErr.message);
-      }
+            if (directErr) throw new Error(rpcErr?.message || directErr.message);
+          }
 
-      setProfiles((prev) =>
-        prev.map((p) => (p.id === user.id ? { ...p, activo: true } : p))
-      );
-      setGlobalBanner({
-        type: 'success',
-        text: t("Acceso reactivado para {value0}.", { value0: user.nombre || 'el colaborador' }),
-      });
-      loadData();
-      onUserListChanged?.();
-    } catch (err: any) {
-      console.error('Error reactivando usuario:', err);
-      setGlobalBanner({
-        type: 'error',
-        text: t("Error al reactivar usuario: {value0}", { value0: err?.message || err }),
-      });
-    }
+          setProfiles((prev) =>
+            prev.map((p) => (p.id === user.id ? { ...p, activo: false } : p))
+          );
+          setGlobalBanner({
+            type: 'success',
+            text: t("El colaborador {value0} ha sido suspendido.", { value0: user.nombre || user.email || 'seleccionado' }),
+          });
+          loadData();
+          onUserListChanged?.();
+        } catch (err: any) {
+          console.error('Error suspendiendo usuario:', err);
+          setGlobalBanner({
+            type: 'error',
+            text: t("Error al suspender colaborador: {value0}", { value0: err?.message || err }),
+          });
+        }
+      },
+    });
+  };
+
+  // Reactivar colaborador
+  const handleReactivateUser = (user: Profile) => {
+    setConfirmModal({
+      isOpen: true,
+      title: t("¿Reactivar Colaborador?"),
+      message: t("¿Estás seguro de que deseas reactivar el acceso de {value0}? Podrá volver a iniciar sesión y utilizar todas las funciones del sistema.", { value0: user.nombre || user.email || 'este usuario' }),
+      confirmLabel: t("Sí, Reactivar"),
+      confirmVariant: 'warning',
+      onConfirm: async () => {
+        try {
+          const { data: rpcData, error: rpcErr } = await supabase.rpc('admin_reactivar_colaborador', {
+            p_user_id: user.id,
+          });
+
+          if (rpcErr || (rpcData && !rpcData.success)) {
+            const { error: directErr } = await supabase
+              .from('profiles')
+              .update({ activo: true })
+              .eq('id', user.id);
+
+            if (directErr) throw new Error(rpcErr?.message || directErr.message);
+          }
+
+          setProfiles((prev) =>
+            prev.map((p) => (p.id === user.id ? { ...p, activo: true } : p))
+          );
+          setGlobalBanner({
+            type: 'success',
+            text: t("Acceso reactivado para {value0}.", { value0: user.nombre || 'el colaborador' }),
+          });
+          loadData();
+          onUserListChanged?.();
+        } catch (err: any) {
+          console.error('Error reactivando usuario:', err);
+          setGlobalBanner({
+            type: 'error',
+            text: t("Error al reactivar usuario: {value0}", { value0: err?.message || err }),
+          });
+        }
+      },
+    });
   };
 
   const filteredProfiles = profiles.filter((p) => {
@@ -298,20 +362,33 @@ export const CollaboratorsSection: React.FC<CollaboratorsSectionProps> = ({
 
   return (
     <div className="team-section">
-      <div className="minimal-modal team-section-card" onClick={(e) => e.stopPropagation()}>
+      <div className="team-column-content" onClick={(e) => e.stopPropagation()}>
         {/* Header */}
-        <div className="admin-modal-header">
-          <div className="admin-modal-title-row">
+        <div className="team-column-header">
+          <div className="team-column-title-row">
+            <div className="team-column-icon-badge">
+              <Users size={16} />
+            </div>
             <div>
-              <h2 className="admin-modal-title flex items-center gap-2">
-                <Users size={20} className="text-slate-600" />
-                {t("Colaboradores Registrados (")}{profiles.length})
+              <h2 className="team-column-title flex items-center gap-2">
+                <span>{t("Colaboradores Registrados")}</span>
+                <span className="team-count-badge">{filteredProfiles.length}</span>
               </h2>
-              <p className="admin-modal-subtitle">
-                {t("Equipo técnico y personal operativo activo en CaboSystems")}</p>
+              <p className="team-column-subtitle">
+                {t("Equipo técnico y personal operativo activo en CaboSystems")}
+              </p>
             </div>
           </div>
-          <button type="button" className="team-refresh-button" onClick={() => void loadData()} disabled={loading} aria-label={t("Recargar colaboradores")} title={t("Recargar colaboradores")}><RefreshCw size={16} className={loading ? 'spin' : ''} /></button>
+          <button
+            type="button"
+            className="team-refresh-button"
+            onClick={() => void loadData()}
+            disabled={loading}
+            aria-label={t("Recargar colaboradores")}
+            title={t("Recargar colaboradores")}
+          >
+            <RefreshCw size={14} className={loading ? 'spin' : ''} />
+          </button>
         </div>
 
         {/* Modal Body */}
@@ -329,26 +406,35 @@ export const CollaboratorsSection: React.FC<CollaboratorsSectionProps> = ({
           <div className="admin-tab-pane">
             <div className="admin-users-table-wrapper" tabIndex={0} role="region" aria-label={t("Tabla de personal; desplázate horizontalmente para ver todas las acciones")}>
               <table className="admin-users-table">
+                <caption className="sr-only">{t("Colaboradores")}</caption>
                 <thead>
                   <tr>
-                    <th>{t("Colaborador")}</th>
-                    <th>{t("Estatus")}</th>
-                    <th style={{ textAlign: 'right' }}>{t("Acciones de Control")}</th>
+                    <th scope="col" style={{ width: '38%' }}>{t("Colaborador")}</th>
+                    <th scope="col" style={{ width: '22%' }}>{t("Rol")}</th>
+                    <th scope="col" style={{ width: '16%' }}>{t("Estatus")}</th>
+                    <th scope="col" style={{ width: '24%', textAlign: 'right' }}>{t("Acciones")}</th>
                   </tr>
                 </thead>
                 <tbody>
                   {filteredProfiles.length === 0 ? (
                     <tr>
-                      <td colSpan={3} className="empty-table">
-                        {loading
-                          ? t("Cargando colaboradores...")
-                          : t("No se encontraron colaboradores registrados.")}
+                      <td colSpan={4} className="empty-table">
+                        <div className="flex flex-col items-center justify-center py-6 gap-2 text-center">
+                          <Users size={28} className="text-slate-300" />
+                          <p className="text-sm font-medium text-slate-600">
+                            {loading
+                              ? t("Cargando colaboradores...")
+                              : t("No se encontraron colaboradores registrados.")}
+                          </p>
+                        </div>
                       </td>
                     </tr>
                   ) : (
                     filteredProfiles.map((user) => {
                       const isInactive = user.activo === false;
-                      const initials = (user.nombre || 'CS')
+                      const displayName = user.nombre || user.full_name || user.email || t("Sin nombre");
+                      const displayEmail = user.email && user.email !== displayName ? user.email : null;
+                      const initials = (displayName || 'CS')
                         .split(' ')
                         .filter(Boolean)
                         .map((n) => n[0])
@@ -362,24 +448,27 @@ export const CollaboratorsSection: React.FC<CollaboratorsSectionProps> = ({
                             <div className="user-cell">
                               <div className="user-cell-avatar">
                                 {user.avatar_url ? (
-                                  <img src={user.avatar_url} alt={user.nombre || ''} />
+                                  <img src={user.avatar_url} alt={displayName} />
                                 ) : (
                                   <div className="avatar-fallback">{initials}</div>
                                 )}
                               </div>
                               <div className="user-cell-info">
-                                <div className="user-name">{user.nombre || user.email || t("Sin nombre")}</div>
-                                <div className="mt-1 flex items-center">
-                                  <span className="role-tag">
-                                    {getRoleLabel(user.rol || 'aux_instalacion', t)}
-                                  </span>
-                                </div>
+                                <span className="user-name">{displayName}</span>
+                                {displayEmail && (
+                                  <span className="user-email-sub">{displayEmail}</span>
+                                )}
                               </div>
                             </div>
                           </td>
                           <td>
-                            <span className={`status-tag ${isInactive ? 'inactive' : 'active'}`}>
-                              {isInactive ? t("Inactivo / Expulsado") : t("Activo")}
+                            <span className="role-tag">
+                              {getRoleLabel(user.rol || 'aux_instalacion', t)}
+                            </span>
+                          </td>
+                          <td>
+                            <span className={`status-tag ${isInactive ? 'suspended' : 'active'}`}>
+                              {isInactive ? t("Suspendido") : t("Activo")}
                             </span>
                           </td>
                           <td>
@@ -393,7 +482,7 @@ export const CollaboratorsSection: React.FC<CollaboratorsSectionProps> = ({
                                 <span>{t("Editar")}</span>
                               </button>
 
-                              {isInactive && (
+                              {isInactive ? (
                                 <button
                                   className="action-btn reactivate"
                                   onClick={() => handleReactivateUser(user)}
@@ -402,15 +491,24 @@ export const CollaboratorsSection: React.FC<CollaboratorsSectionProps> = ({
                                   <UserCheck size={13} />
                                   <span>{t("Reactivar")}</span>
                                 </button>
+                              ) : (
+                                <button
+                                  className="action-btn suspend"
+                                  onClick={() => handleSuspendUser(user)}
+                                  title={t("Suspender acceso del colaborador")}
+                                >
+                                  <UserMinus size={13} />
+                                  <span>{t("Suspender")}</span>
+                                </button>
                               )}
 
                               <button
                                 className="action-btn expel"
                                 onClick={() => handleExpelUser(user)}
                                 title={t("Expulsar y eliminar del sistema")}
+                                aria-label={t("Expulsar")}
                               >
                                 <UserX size={13} />
-                                <span>{t("Expulsar")}</span>
                               </button>
                             </div>
                           </td>
@@ -534,7 +632,7 @@ export const CollaboratorsSection: React.FC<CollaboratorsSectionProps> = ({
                     className={`toggle-pill ${editActivo ? 'active' : 'inactive'}`}
                     onClick={() => setEditActivo(!editActivo)}
                   >
-                    {editActivo ? t("Permitido (Activo)") : t("Bloqueado (Inactivo)")}
+                    {editActivo ? t("Permitido (Activo)") : t("Suspendido (Sin acceso)")}
                   </button>
                 </div>
               </div>

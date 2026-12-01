@@ -28,6 +28,7 @@ import { getDocumentInfo } from '@/lib/chatDocumentTypes';
 import { ChatDocumentBadge } from './ChatDocumentBadge';
 import { useTranslation } from '@/lib/i18n';
 import { CHAT_COPY } from '@/lib/chatCopy';
+import { openDocumentWithChooser } from '@/lib/openDocumentWithChooser';
 
 export interface ChatDocumentPreviewModalProps {
   visible: boolean;
@@ -82,12 +83,11 @@ export const ChatDocumentPreviewModal = memo(function ChatDocumentPreviewModal({
 
   const handleOpenExternal = async () => {
     try {
-      const supported = await Linking.canOpenURL(url);
-      if (supported) {
-        await Linking.openURL(url);
-      } else {
-        await Linking.openURL(url);
-      }
+      await openDocumentWithChooser({
+        url,
+        fileName,
+        mimeType,
+      });
     } catch (err) {
       console.warn('Error opening document externally:', err);
       onError?.();

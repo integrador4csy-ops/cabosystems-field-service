@@ -1,9 +1,22 @@
 import { translateCurrent } from './localization';
 import React, { createContext, useContext, useEffect, useState, useRef } from 'react';
-import { Linking, Alert, Platform } from 'react-native';
+import { Linking, Alert, Platform, AppState } from 'react-native';
+import NetInfo from '@react-native-community/netinfo';
 import * as FileSystem from 'expo-file-system/legacy';
 import { Session, User } from '@supabase/supabase-js';
 import { supabase } from './supabase';
+import { setFieldSyncSessionPreparer } from './fieldSync';
+import { getStoredPassword } from './biometrics';
+import {
+  clearOfflineAuthSnapshot,
+  isOfflineNetworkError,
+  markOfflineExplicitSignOut,
+  readOfflineRefreshToken,
+  readRestorableOfflineStartup,
+  saveOfflineAuthSnapshot,
+  unlockOfflineWithEmail,
+  verifyOfflinePasswordLogin,
+} from './offlineAuth';
 import type { Profile } from '@/types/database';
 
 const PROFILE_CACHE_KEY = 'csy_cached_profile_v1';
@@ -79,10 +92,12 @@ interface AuthContextType {
   user: User | null;
   profile: Profile | null;
   loading: boolean;
+  isOfflineSession: boolean;
   authError: string | null;
   clearAuthError: () => void;
   refreshProfile: () => Promise<void>;
   signInWithEmail: (email: string, password: string) => Promise<{ error: Error | null }>;
+  signInOfflineWithBiometrics: (email: string) => Promise<{ error: Error | null }>;
   signUpWithInvitation: (
     token: string,
     email: string,
@@ -130,8 +145,8 @@ export function formatAuthError(error: any): string {
   if (lower.includes('token') && (lower.includes('expired') || lower.includes('invalid'))) {
     return 'El código de seguridad o enlace de invitación ha expirado o no es válido.';
   }
-  if (lower.includes('desactivad') || lower.includes('inactiv')) {
-    return 'Tu cuenta ha sido desactivada por un administrador de CaboSystems.';
+  if (lower.includes('desactivad') || lower.includes('inactiv') || lower.includes('suspendid')) {
+    return 'Tu cuenta se encuentra suspendida. Por favor, ponte en contacto con el administrador.';
   }
 
   return msg;
@@ -142,10 +157,12 @@ const AuthContext = createContext<AuthContextType>({
   user: null,
   profile: null,
   loading: true,
+  isOfflineSession: false,
   authError: null,
   clearAuthError: () => {},
   refreshProfile: async () => {},
   signInWithEmail: async () => ({ error: null }),
+  signInOfflineWithBiometrics: async () => ({ error: null }),
   signUpWithInvitation: async () => ({ error: null }),
   sendPasswordReset: async () => ({ error: null }),
   updatePassword: async () => ({ error: null }),
@@ -217,20 +234,45 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [session, setSession] = useState<Session | null>(null);
   const [profile, setProfile] = useState<Profile | null>(null);
   const [loading, setLoading] = useState(true);
+  const [isOfflineSession, setIsOfflineSession] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
   const mountedRef = useRef(true);
   const activeUserIdRef = useRef<string | null>(null);
+  const sessionRef = useRef<Session | null>(null);
   const profileRef = useRef<Profile | null>(null);
+  const isOfflineSessionRef = useRef(false);
+  const explicitSignOutRef = useRef(false);
+  const pendingPasswordRef = useRef<string | null>(null);
+  const reconcilePromiseRef = useRef<Promise<void> | null>(null);
   const inFlightProfileRef = useRef<{ userId: string; promise: Promise<void> } | null>(null);
 
   const clearAuthError = () => setAuthError(null);
 
-  async function hydrateSessionUser(user: User) {
+  const applyOfflineSession = (restored: { session: Session; profile: Profile }) => {
+    explicitSignOutRef.current = false;
+    activeUserIdRef.current = restored.session.user.id;
+    sessionRef.current = restored.session;
+    profileRef.current = restored.profile;
+    isOfflineSessionRef.current = true;
+    setSession(restored.session);
+    setProfile(restored.profile);
+    setIsOfflineSession(true);
+    setLoading(false);
+    void writeCachedProfile(restored.profile);
+  };
+
+  async function hydrateSessionUser(user: User, activeSession?: Session | null) {
     activeUserIdRef.current = user.id;
+    const effectiveSession = activeSession ?? sessionRef.current;
 
     // Si ya tenemos el perfil de este usuario en memoria, revalidamos en segundo plano
     if (profileRef.current?.id === user.id) {
       setLoading(false);
+      if (effectiveSession && effectiveSession.user.id === user.id && !isOfflineSessionRef.current) {
+        const pwd = pendingPasswordRef.current;
+        pendingPasswordRef.current = null;
+        void saveOfflineAuthSnapshot({ session: effectiveSession, profile: profileRef.current, password: pwd });
+      }
       void fetchProfile(user, 2);
       return;
     }
@@ -243,6 +285,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       profileRef.current = cached;
       setProfile(cached);
       setLoading(false);
+      if (effectiveSession && effectiveSession.user.id === user.id && !isOfflineSessionRef.current) {
+        const pwd = pendingPasswordRef.current;
+        pendingPasswordRef.current = null;
+        void saveOfflineAuthSnapshot({ session: effectiveSession, profile: cached, password: pwd });
+      }
       // Revalidar perfil, rol y estatus activo en segundo plano
       void fetchProfile(user, 2);
       return;
@@ -252,8 +299,89 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     await fetchProfile(user, 3);
   }
 
+  const reconcileOfflineSession = async (expectedUserId?: string) => {
+    if (reconcilePromiseRef.current) return reconcilePromiseRef.current;
+    const targetId = expectedUserId || activeUserIdRef.current;
+    if (!targetId) return;
+
+    const run = (async () => {
+      try {
+        const net = await NetInfo.fetch().catch(() => null);
+        if (net?.isConnected === false || net?.isInternetReachable === false) return;
+
+        const { data: current } = await supabase.auth.getSession();
+        if (current.session?.user?.id === targetId) {
+          sessionRef.current = current.session;
+          isOfflineSessionRef.current = false;
+          if (mountedRef.current) {
+            setSession(current.session);
+            setIsOfflineSession(false);
+          }
+          if (profileRef.current && profileRef.current.id === targetId) {
+            const pwd = pendingPasswordRef.current;
+            pendingPasswordRef.current = null;
+            void saveOfflineAuthSnapshot({
+              session: current.session,
+              profile: profileRef.current,
+              password: pwd,
+            });
+          }
+          return;
+        }
+
+        const storedRefresh =
+          (await readOfflineRefreshToken(targetId)) ||
+          (sessionRef.current?.user.id === targetId ? sessionRef.current.refresh_token : null);
+        if (!storedRefresh) return;
+
+        const { data, error } = await supabase.auth.refreshSession({
+          refresh_token: storedRefresh,
+        });
+
+        if (data?.session && data.session.user.id === targetId) {
+          sessionRef.current = data.session;
+          isOfflineSessionRef.current = false;
+          if (mountedRef.current) {
+            setSession(data.session);
+            setIsOfflineSession(false);
+          }
+          await hydrateSessionUser(data.session.user, data.session);
+          return;
+        }
+
+        if (error && !isOfflineNetworkError(error)) {
+          await clearOfflineAuthSnapshot();
+          void clearCachedProfile();
+          activeUserIdRef.current = null;
+          sessionRef.current = null;
+          profileRef.current = null;
+          isOfflineSessionRef.current = false;
+          if (mountedRef.current) {
+            setSession(null);
+            setProfile(null);
+            setIsOfflineSession(false);
+            setAuthError('Tu sesión expiró. Inicia sesión nuevamente con internet para sincronizar.');
+          }
+        }
+      } catch (err) {
+        if (!isOfflineNetworkError(err)) {
+          console.warn('Offline session reconciliation failed:', err);
+        }
+      }
+    })();
+
+    reconcilePromiseRef.current = run;
+    try {
+      await run;
+    } finally {
+      if (reconcilePromiseRef.current === run) reconcilePromiseRef.current = null;
+    }
+  };
+
   useEffect(() => {
     mountedRef.current = true;
+    setFieldSyncSessionPreparer((owner) => reconcileOfflineSession(owner));
+
     const sub = Linking.addEventListener('url', ({ url }) => {
       if (mountedRef.current) handleDeepLink(url);
     });
@@ -262,37 +390,142 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       if (mountedRef.current && url) handleDeepLink(url);
     });
 
-    supabase.auth.getSession().then(({ data: { session } }) => {
+    let startupFallbackTimer: ReturnType<typeof setTimeout> | undefined;
+    let startupResolved = false;
+
+    void (async () => {
+      const [net, restorable] = await Promise.all([
+        NetInfo.fetch().catch(() => null),
+        readRestorableOfflineStartup(),
+      ]);
       if (!mountedRef.current) return;
-      setSession(session);
-      if (session?.user) {
-        void hydrateSessionUser(session.user);
-      } else {
+
+      const offlineNow = net?.isConnected === false || net?.isInternetReachable === false;
+      if (offlineNow) {
+        startupResolved = true;
+        if (restorable && !explicitSignOutRef.current) {
+          applyOfflineSession(restorable);
+        } else {
+          activeUserIdRef.current = null;
+          sessionRef.current = null;
+          profileRef.current = null;
+          isOfflineSessionRef.current = false;
+          setSession(null);
+          setIsOfflineSession(false);
+          setLoading(false);
+        }
+        return;
+      }
+
+      if (restorable && !explicitSignOutRef.current) {
+        startupFallbackTimer = setTimeout(() => {
+          if (!mountedRef.current || startupResolved || explicitSignOutRef.current) return;
+          startupResolved = true;
+          applyOfflineSession(restorable);
+        }, 3500);
+      }
+
+      try {
+        const { data: { session: liveSession }, error } = await supabase.auth.getSession();
+        if (!mountedRef.current) return;
+        if (startupFallbackTimer) {
+          clearTimeout(startupFallbackTimer);
+          startupFallbackTimer = undefined;
+        }
+        startupResolved = true;
+
+        if (liveSession?.user) {
+          explicitSignOutRef.current = false;
+          isOfflineSessionRef.current = false;
+          sessionRef.current = liveSession;
+          setIsOfflineSession(false);
+          setSession(liveSession);
+          void hydrateSessionUser(liveSession.user, liveSession);
+          return;
+        }
+
+        if (error && !isOfflineNetworkError(error)) {
+          await clearOfflineAuthSnapshot();
+          void clearCachedProfile();
+        } else if (restorable && !explicitSignOutRef.current && isOfflineNetworkError(error)) {
+          applyOfflineSession(restorable);
+          return;
+        }
+
+        if (!isOfflineSessionRef.current) {
+          activeUserIdRef.current = null;
+          sessionRef.current = null;
+          profileRef.current = null;
+          setSession(null);
+          setIsOfflineSession(false);
+          setLoading(false);
+        }
+      } catch (err) {
+        if (!mountedRef.current) return;
+        if (startupFallbackTimer) {
+          clearTimeout(startupFallbackTimer);
+          startupFallbackTimer = undefined;
+        }
+        startupResolved = true;
+        if (restorable && !explicitSignOutRef.current && isOfflineNetworkError(err)) {
+          applyOfflineSession(restorable);
+        } else if (!isOfflineSessionRef.current) {
+          setLoading(false);
+        }
+      }
+    })();
+
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((event, nextSession) => {
+      if (!mountedRef.current) return;
+      if (nextSession?.user) {
+        explicitSignOutRef.current = false;
+        isOfflineSessionRef.current = false;
+        sessionRef.current = nextSession;
+        setIsOfflineSession(false);
+        setSession(nextSession);
+        void hydrateSessionUser(nextSession.user, nextSession);
+        return;
+      }
+
+      if (event === 'SIGNED_OUT') {
+        if (isOfflineSessionRef.current && !explicitSignOutRef.current) {
+          return;
+        }
         activeUserIdRef.current = null;
+        sessionRef.current = null;
         profileRef.current = null;
+        isOfflineSessionRef.current = false;
+        setIsOfflineSession(false);
+        setSession(null);
+        setProfile(null);
         setLoading(false);
+        void clearCachedProfile();
       }
     });
 
-    const { data: { subscription } } = supabase.auth.onAuthStateChange((event, session) => {
+    let wasOffline = false;
+    const netUnsub = NetInfo.addEventListener((state) => {
       if (!mountedRef.current) return;
-      setSession(session);
-      if (session?.user) {
-        void hydrateSessionUser(session.user);
-      } else {
-        activeUserIdRef.current = null;
-        profileRef.current = null;
-        setProfile(null);
-        setLoading(false);
-        if (event === 'SIGNED_OUT') {
-          void clearCachedProfile();
-        }
+      const nowOnline = state.isConnected === true && state.isInternetReachable !== false;
+      if (nowOnline && (wasOffline || isOfflineSessionRef.current) && activeUserIdRef.current) {
+        void reconcileOfflineSession(activeUserIdRef.current);
+      }
+      wasOffline = !nowOnline;
+    });
+
+    const appSub = AppState.addEventListener('change', (state) => {
+      if (state === 'active' && isOfflineSessionRef.current && activeUserIdRef.current) {
+        void reconcileOfflineSession(activeUserIdRef.current);
       }
     });
 
     return () => {
       mountedRef.current = false;
+      if (startupFallbackTimer) clearTimeout(startupFallbackTimer);
+      setFieldSyncSessionPreparer(undefined);
       sub.remove();
+      netUnsub();
+      appSub.remove();
       subscription.unsubscribe();
     };
   }, []);
@@ -317,16 +550,23 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
             const updated = payload.new as Profile;
             if (updated.activo === false) {
               activeUserIdRef.current = null;
+              sessionRef.current = null;
               profileRef.current = null;
+              isOfflineSessionRef.current = false;
+              void clearOfflineAuthSnapshot();
               void clearCachedProfile();
-              supabase.auth.signOut();
+              void supabase.auth.signOut({ scope: 'local' });
+              setIsOfflineSession(false);
               setSession(null);
               setProfile(null);
-              setAuthError('Tu cuenta ha sido desactivada o revocada por un administrador de CaboSystems.');
+              setAuthError('Tu cuenta se encuentra suspendida. Por favor, ponte en contacto con el administrador.');
             } else {
               profileRef.current = updated;
               setProfile(updated);
               void writeCachedProfile(updated);
+              if (sessionRef.current?.user.id === updated.id) {
+                void saveOfflineAuthSnapshot({ session: sessionRef.current, profile: updated });
+              }
             }
           }
         }
@@ -352,7 +592,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     const run = (async () => {
       for (let i = 0; i < retries; i++) {
         if (!mountedRef.current || activeUserIdRef.current !== user.id) return;
-        const { data } = await supabase
+        const { data, error } = await supabase
           .from('profiles')
           .select('*')
           .eq('id', user.id)
@@ -364,13 +604,17 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           // Si el usuario está inactivo o fue expulsado por el administrador
           if (data.activo === false) {
             activeUserIdRef.current = null;
+            sessionRef.current = null;
             profileRef.current = null;
+            isOfflineSessionRef.current = false;
+            void clearOfflineAuthSnapshot();
             void clearCachedProfile();
-            await supabase.auth.signOut();
+            await supabase.auth.signOut({ scope: 'local' }).catch(() => {});
+            setIsOfflineSession(false);
             setSession(null);
             setProfile(null);
             setLoading(false);
-            setAuthError('Tu cuenta ha sido desactivada o revocada por un administrador de CaboSystems.');
+            setAuthError('Tu cuenta se encuentra suspendida. Por favor, ponte en contacto con el administrador.');
             return;
           }
 
@@ -379,7 +623,20 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           setProfile(freshProfile);
           setLoading(false);
           void writeCachedProfile(freshProfile);
+          if (sessionRef.current?.user.id === user.id && !isOfflineSessionRef.current) {
+            const pwd = pendingPasswordRef.current;
+            pendingPasswordRef.current = null;
+            void saveOfflineAuthSnapshot({
+              session: sessionRef.current,
+              profile: freshProfile,
+              password: pwd,
+            });
+          }
           return;
+        }
+
+        if (error && isOfflineNetworkError(error)) {
+          break;
         }
 
         if (i < retries - 1) {
@@ -401,11 +658,44 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
   }
 
+  async function attemptOfflinePasswordLogin(
+    cleanEmail: string,
+    password: string
+  ): Promise<{ error: Error | null }> {
+    const legacyPass = await getStoredPassword();
+    const restored = await verifyOfflinePasswordLogin(cleanEmail, password, legacyPass);
+    if (restored) {
+      pendingPasswordRef.current = password;
+      applyOfflineSession(restored);
+      return { error: null };
+    }
+    const offlineMsg = 'Sin conexión a internet. Conéctate la primera vez o verifica tus credenciales.';
+    setAuthError(offlineMsg);
+    return { error: new Error(offlineMsg) };
+  }
+
+  async function signInOfflineWithBiometrics(email: string): Promise<{ error: Error | null }> {
+    clearAuthError();
+    const restored = await unlockOfflineWithEmail(email);
+    if (restored) {
+      applyOfflineSession(restored);
+      return { error: null };
+    }
+    const offlineMsg = 'Sin conexión a internet. Inicia sesión con internet al menos una vez en este dispositivo.';
+    setAuthError(offlineMsg);
+    return { error: new Error(offlineMsg) };
+  }
+
   // 1. Iniciar sesión con correo y contraseña
   async function signInWithEmail(email: string, password: string): Promise<{ error: Error | null }> {
     clearAuthError();
+    const cleanEmail = email.trim().toLowerCase();
     try {
-      const cleanEmail = email.trim().toLowerCase();
+      const net = await NetInfo.fetch().catch(() => null);
+      if (net?.isConnected === false || net?.isInternetReachable === false) {
+        return await attemptOfflinePasswordLogin(cleanEmail, password);
+      }
+
       let { data, error } = await supabase.auth.signInWithPassword({
         email: cleanEmail,
         password,
@@ -424,29 +714,49 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       }
 
       if (error) {
+        if (isOfflineNetworkError(error)) {
+          return await attemptOfflinePasswordLogin(cleanEmail, password);
+        }
         const formattedMsg = formatAuthError(error);
         setAuthError(formattedMsg);
         return { error: new Error(formattedMsg) };
       }
 
+      pendingPasswordRef.current = password;
+      explicitSignOutRef.current = false;
+
       if (data.user) {
         // Verificar estatus activo del perfil
         const { data: prof } = await supabase
           .from('profiles')
-          .select('activo')
+          .select('*')
           .eq('id', data.user.id)
           .single();
 
         if (prof && prof.activo === false) {
-          await supabase.auth.signOut();
-          const inactiveMsg = 'Tu cuenta ha sido desactivada por un administrador de CaboSystems.';
+          pendingPasswordRef.current = null;
+          void clearOfflineAuthSnapshot();
+          void clearCachedProfile();
+          await supabase.auth.signOut({ scope: 'local' });
+          const inactiveMsg = 'Tu cuenta se encuentra suspendida. Por favor, ponte en contacto con el administrador.';
           setAuthError(inactiveMsg);
           return { error: new Error(inactiveMsg) };
+        }
+
+        if (prof && data.session) {
+          void saveOfflineAuthSnapshot({
+            session: data.session,
+            profile: prof as Profile,
+            password,
+          });
         }
       }
 
       return { error: null };
     } catch (err: any) {
+      if (isOfflineNetworkError(err)) {
+        return await attemptOfflinePasswordLogin(cleanEmail, password);
+      }
       const formattedMsg = formatAuthError(err?.message || 'Error al iniciar sesión.');
       setAuthError(formattedMsg);
       return { error: new Error(formattedMsg) };
@@ -599,6 +909,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         return { error: new Error(formattedMsg) };
       }
 
+      if (sessionRef.current && profileRef.current) {
+        void saveOfflineAuthSnapshot({
+          session: sessionRef.current,
+          profile: profileRef.current,
+          password: newPassword,
+        });
+      }
+
       return { error: null };
     } catch (err: any) {
       const formattedMsg = formatAuthError(err?.message || 'Error al actualizar contraseña.');
@@ -609,10 +927,16 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   // 5. Cerrar sesión
   async function signOut() {
+    explicitSignOutRef.current = true;
     activeUserIdRef.current = null;
+    sessionRef.current = null;
     profileRef.current = null;
+    pendingPasswordRef.current = null;
+    isOfflineSessionRef.current = false;
+    await markOfflineExplicitSignOut().catch(() => {});
     void clearCachedProfile();
-    await supabase.auth.signOut();
+    await supabase.auth.signOut({ scope: 'local' }).catch(() => {});
+    setIsOfflineSession(false);
     setProfile(null);
     setSession(null);
     clearAuthError();
@@ -625,10 +949,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         user: session?.user ?? null,
         profile,
         loading,
+        isOfflineSession,
         authError,
         clearAuthError,
         refreshProfile,
         signInWithEmail,
+        signInOfflineWithBiometrics,
         signUpWithInvitation,
         sendPasswordReset,
         updatePassword,

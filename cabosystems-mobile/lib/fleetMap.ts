@@ -14,7 +14,7 @@ export function isFleetWorkerOffline(location: Pick<UbicacionUsuario, 'en_linea'
 export async function getFleetMapWorkers(): Promise<FleetMapWorker[]> {
   const [locationsResult, profilesResult] = await Promise.all([
     supabase.from('ubicaciones_usuarios').select('*'),
-    supabase.from('profiles').select('id,nombre,rol,avatar_url,activo'),
+    supabase.from('profiles').select('id,nombre,rol,avatar_url,activo').eq('activo', true),
   ]);
   if (locationsResult.error) throw locationsResult.error;
   if (profilesResult.error) throw profilesResult.error;

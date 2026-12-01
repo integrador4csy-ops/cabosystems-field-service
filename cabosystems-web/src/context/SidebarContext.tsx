@@ -35,6 +35,8 @@ interface SidebarContextType {
   setTaskSearchQuery: (query: string) => void;
   taskCreateVersion: number;
   requestCreateTask: () => void;
+  faseCreateVersion: number;
+  requestCreateFase: () => void;
   setIsHovered: (hovered: boolean) => void;
   setActiveItem: (item: string) => void;
   setUnreadChatCount: React.Dispatch<React.SetStateAction<number>>;
@@ -62,6 +64,7 @@ export const SidebarProvider: React.FC<{ children: React.ReactNode }> = ({ child
   const [targetTaskId, setTargetTaskId] = useState<string | null>(null);
   const [taskSearchQuery, setTaskSearchQuery] = useSessionPreference('csy_task_search', '', isStringPreference);
   const [taskCreateVersion, setTaskCreateVersion] = useState(0);
+  const [faseCreateVersion, setFaseCreateVersion] = useState(0);
   const [agendaSearchQuery, setAgendaSearchQuery] = useSessionPreference('csy_company_agenda_search', '', isStringPreference);
   const [agendaCreateVersion, setAgendaCreateVersion] = useState(0);
   const [directorySearchQuery, setDirectorySearchQuery] = useSessionPreference('csy_directory_search', '', isStringPreference);
@@ -107,6 +110,8 @@ export const SidebarProvider: React.FC<{ children: React.ReactNode }> = ({ child
         setTaskSearchQuery,
         taskCreateVersion,
         requestCreateTask: () => setTaskCreateVersion((version) => version + 1),
+        faseCreateVersion,
+        requestCreateFase: () => setFaseCreateVersion((version) => version + 1),
         setIsHovered,
         setActiveItem,
         setUnreadChatCount,

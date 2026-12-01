@@ -39,6 +39,18 @@ export function nextAgendaDate(event: CompanyEvent, today: string): string | nul
     next = candidate(offset);
     if (next < start) next = candidate(offset + interval);
   }
+  if (event.repeticion === 'anual') {
+    const current = parseDateKey(start);
+    const years = current.getFullYear() - original.getFullYear();
+    const candidate = (offsetYears: number) => {
+      const targetYear = original.getFullYear() + offsetYears;
+      const last = new Date(targetYear, original.getMonth() + 1, 0, 12);
+      return dateKey(new Date(targetYear, original.getMonth(), Math.min(original.getDate(), last.getDate()), 12));
+    };
+    const offset = Math.floor(years / interval) * interval;
+    next = candidate(offset);
+    if (next < start) next = candidate(offset + interval);
+  }
   return next && next <= '9999-12-31' && (!event.repetir_hasta || next <= event.repetir_hasta) ? next : null;
 }
 export function localAgendaSearch(events: CompanyEvent[], query: string, today: string): AgendaSearchHit[] {
@@ -62,7 +74,7 @@ export function agendaSearchRelevance(event: CompanyEvent, query: string): numbe
 }
 export function sortAgendaSearch(hits: AgendaSearchHit[], today: string, query = '') {
   const scores = new Map(hits.map(hit => [hit.event.id, agendaSearchRelevance(hit.event, query)]));
-  return [...hits].sort((a, b) => {
+  return hits.toSorted((a, b) => {
     const left = a.nextDate || a.event.occurrence_date || a.event.fecha; const right = b.nextDate || b.event.occurrence_date || b.event.fecha;
     const pastA = left < today; const pastB = right < today;
     return scores.get(b.event.id)! - scores.get(a.event.id)! || Number(pastA) - Number(pastB) || (pastA ? right.localeCompare(left) : left.localeCompare(right)) || (a.event.hora || '').localeCompare(b.event.hora || '') || a.event.id.localeCompare(b.event.id);

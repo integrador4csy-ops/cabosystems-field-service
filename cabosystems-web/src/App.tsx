@@ -13,6 +13,7 @@ import { AuthSplitScreen } from './components/auth/AuthSplitScreen';
 import { RetainedView } from './components/layout/RetainedView';
 import { preloadModules } from './lib/modulePreload';
 import { loadLiveMap, loadChat, loadTasks, loadAgenda, loadDirectory, loadTeam, loadLocationHistory, loadWarranties } from './lib/viewModules';
+import { isTaskManagerRole } from './lib/taskProgressAccess';
 import { SectionResourcesProvider, useSectionResources, canSpeculate } from './context/SectionResources';
 import { fleetSnapshot } from './lib/fleetSnapshot';
 import { dateKey } from './lib/taskDates';
@@ -25,6 +26,7 @@ import {
   updateTabTitle,
   resetTabTitle,
 } from './lib/desktopNotifications';
+import { formatChatMessagePreview } from './lib/notificationPresentation';
 import {
   ChatNotificationToastContainer,
   type ChatToastItem,
@@ -34,13 +36,14 @@ const LiveMap = lazy(() => loadLiveMap().then((module) => ({ default: module.Liv
 
 const ChatView = lazy(() => loadChat().then((module) => ({ default: module.ChatView })));
 
-const ProjectsManagementView = lazy(() => loadTasks().then((module) => ({ default: module.ProjectsManagementView })));
 const CompanyAgenda = lazy(() => loadAgenda().then((module) => ({ default: module.CompanyAgenda })));
 const LocationHistoryView = lazy(() => loadLocationHistory().then((module) => ({ default: module.LocationHistoryView })));
 const ProjectDirectoryView = lazy(() => loadDirectory().then((module) => ({ default: module.ProjectDirectoryView })));
 
 const TeamManagementView = lazy(() => loadTeam().then((module) => ({ default: module.TeamManagementView })));
 const WarrantyManagementView = lazy(() => loadWarranties().then((module) => ({ default: module.WarrantyManagementView })));
+const TasksView = lazy(() => import('./components/projects/TasksView').then((module) => ({ default: module.TasksView })));
+const CollaboratorTaskSchedule = lazy(() => import('./components/agenda/CollaboratorTaskSchedule').then((module) => ({ default: module.CollaboratorTaskSchedule })));
 
 function DashboardContent() {
   const resources = useSectionResources();
@@ -52,7 +55,13 @@ function DashboardContent() {
     setUnreadChatCount,
     setTargetGroupId,
   } = useSidebar();
-  const { user, adminProfile } = useAdminAuth();
+  const { user, isAdmin, adminProfile } = useAdminAuth();
+  const canViewAdminSections = isAdmin || isTaskManagerRole(adminProfile);
+  useEffect(() => {
+    if (adminProfile && !canViewAdminSections && ['radar', 'colaboradores', 'invitaciones'].includes(activeItem)) {
+      setActiveItem('tasks');
+    }
+  }, [adminProfile, canViewAdminSections, activeItem, setActiveItem]);
   const [chatToasts, setChatToasts] = useState<ChatToastItem[]>([]);
   const [workers, setWorkers] = useState<LiveWorker[]>([]);
   const [selectedWorkerId, setSelectedWorkerId] = useState<string | null>(null);
@@ -148,63 +157,66 @@ function DashboardContent() {
           // Si el mensaje es del propio usuario conectado, ignorar
           if (newMsg.remitente_id === user.id) return;
 
+          const isUserActivelyInChat = activeItem === 'chat' && !document.hidden;
+          if (isUserActivelyInChat) return;
+
           try {
-            // Obtener nombre del grupo y del remitente
+            // Obtener nombre y foto del grupo y nombre del remitente cuando hace falta mostrar notificación
             const [grpRes, senderRes] = await Promise.all([
-              supabase.from('chat_grupos').select('nombre').eq('id', newMsg.grupo_id).single(),
+              supabase.from('chat_grupos').select('nombre, foto_url').eq('id', newMsg.grupo_id).single(),
               supabase.from('profiles').select('nombre').eq('id', newMsg.remitente_id).single(),
             ]);
 
             const groupName = grpRes.data?.nombre || 'Chat';
+            const groupPhotoUrl = grpRes.data?.foto_url || null;
             const senderName = senderRes.data?.nombre || t("Colaborador");
+            const preview = formatChatMessagePreview(newMsg.tipo, newMsg.contenido, t);
 
-            let preview = newMsg.contenido || t("Nuevo mensaje");
-            if (newMsg.tipo === 'imagen') preview = t("📷 Foto");
-            if (newMsg.tipo === 'video') preview = t("🎥 Video");
-            if (newMsg.tipo === 'sticker') preview = '🎨 Sticker';
+            // 1. Sonido suave sintetizado
+            playNotificationSound();
 
-            const isUserActivelyInChat = activeItem === 'chat' && !document.hidden;
+            // 2. Incrementar badge numérico en sidebar y título de pestaña
+            setUnreadChatCount((prev) => {
+              const next = prev + 1;
+              updateTabTitle(next);
+              return next;
+            });
 
-            // Si el usuario NO está en la vista de chat O si la pestaña del navegador está en segundo plano / minimizada:
-            if (!isUserActivelyInChat) {
-              // 1. Sonido suave sintetizado
-              playNotificationSound();
-
-              // 2. Incrementar badge numérico en sidebar y título de pestaña
-              setUnreadChatCount((prev) => {
-                const next = prev + 1;
-                updateTabTitle(next);
-                return next;
-              });
-
-              // 3. Notificación nativa del sistema operativo (Windows / Mac)
-              showDesktopNotification(`💬 ${groupName}`, `${senderName}: ${preview}`, () => {
+            // 3. Notificación nativa del sistema operativo (Windows / Mac)
+            const desktopBody = newMsg.tipo === 'sistema' ? preview : `${senderName}: ${preview}`;
+            showDesktopNotification(
+              groupName,
+              desktopBody,
+              () => {
                 setTargetGroupId(newMsg.grupo_id);
                 setActiveItem('chat');
                 setUnreadChatCount(0);
                 resetTabTitle();
-              });
+              },
+              { icon: groupPhotoUrl, tag: `chat-${newMsg.grupo_id}` },
+            );
 
-              // 4. Banner flotante in-app (si la ventana del navegador está visible)
-              if (!document.hidden) {
-                const toastId = `${newMsg.id}-${Date.now()}`;
-                setChatToasts((prev) => [
-                  ...prev.slice(-2),
-                  {
-                    id: toastId,
-                    groupId: newMsg.grupo_id,
-                    groupName,
-                    senderName,
-                    preview,
-                    createdAt: new Date(),
-                  },
-                ]);
+            // 4. Banner flotante in-app (si la ventana del navegador está visible)
+            if (!document.hidden) {
+              const toastId = `${newMsg.id}-${Date.now()}`;
+              setChatToasts((prev) => [
+                ...prev.slice(-2),
+                {
+                  id: toastId,
+                  groupId: newMsg.grupo_id,
+                  groupName,
+                  groupPhotoUrl,
+                  senderName,
+                  preview,
+                  messageType: newMsg.tipo || 'texto',
+                  createdAt: new Date(),
+                },
+              ]);
 
-                // Auto-cerrar el toast a los 6 segundos
-                setTimeout(() => {
-                  setChatToasts((prev) => prev.filter((t) => t.id !== toastId));
-                }, 6000);
-              }
+              // Auto-cerrar el toast a los 6 segundos
+              setTimeout(() => {
+                setChatToasts((prev) => prev.filter((t) => t.id !== toastId));
+              }, 6000);
             }
           } catch (e) {
             console.warn('Error procesando alerta de chat:', e);
@@ -276,32 +288,32 @@ function DashboardContent() {
     let stop = () => {};
     void resources.ready.then(() => {
       if (cancelled) return;
-      // Wait for the first view, then warm code AND session data before navigation.
-      // Keep requests sequential so background work does not flood the connection.
-      const warm = (loader: () => Promise<unknown>) => async () => {
-        if (!cancelled && canSpeculate()) await resources.prefetch(loader);
+      // Warm only JS bundles during idle slots without firing heavy database queries for unvisited modules.
+      const warmChunk = (loader: () => Promise<unknown>) => async () => {
+        if (!cancelled && canSpeculate()) await loader();
       };
-      const admin = adminProfile?.rol === 'admin' && adminProfile.activo;
       stop = preloadModules([
-        warm(async () => { const module = await loadAgenda(); await module.prefetchAgenda(resources); }),
-        warm(async () => { const module = await loadTasks(); await module.prefetchTasks(resources); }),
-        warm(async () => { const module = await loadDirectory(); await module.prefetchDirectory(resources, Boolean(admin)); }),
-        warm(async () => { const module = await loadChat(); if (user) await module.prefetchChat(resources, user.id); }),
-        warm(async () => {
-          const module = await loadTeam();
-          if (admin) {
-            await module.prefetchTeam(resources, 'colaboradores');
-            if (!cancelled) await module.prefetchTeam(resources, 'invitaciones');
-          }
-        }),
-        warm(async () => { await loadLiveMap(); await fetchFleet(false, false); }),
+        warmChunk(loadAgenda),
+        warmChunk(loadTasks),
+        warmChunk(loadDirectory),
+        warmChunk(loadChat),
+        warmChunk(loadTeam),
+        warmChunk(loadLiveMap),
       ]);
     });
     return () => { cancelled = true; stop(); };
-  }, [resources, fetchFleet, user?.id, adminProfile?.rol, adminProfile?.activo]);
+  }, [resources]);
 
-  // Realtime stays available; polling is a visible-radar fallback only.
+  // Keep fleet loaded when radar (map or history) is open; subscribe to live locations only on the live map.
   useEffect(() => {
+    if (activeItem !== 'radar') return;
+    if (!fleetLoaded.current) {
+      void fetchFleet(false, false);
+    }
+  }, [activeItem, fetchFleet]);
+
+  useEffect(() => {
+    if (activeItem !== 'radar' || trackingSection !== 'map') return;
 
     const channel = supabase
       .channel('radar-ubicaciones-en-vivo')
@@ -342,20 +354,17 @@ function DashboardContent() {
       )
       .subscribe();
 
-    return () => {
-      fleetRequest.current++;
-      supabase.removeChannel(channel);
-    };
-  }, [fetchFleet, resources]);
-
-  useEffect(() => {
-    if (activeItem !== 'radar' || trackingSection !== 'map') return;
     const refresh = () => { if (document.visibilityState === 'visible') void fetchFleet(); };
     void fetchFleet(false, false);
-    const interval = setInterval(refresh, 15_000);
+    const interval = setInterval(refresh, 30_000);
     window.addEventListener('focus', refresh);
-    return () => { clearInterval(interval); window.removeEventListener('focus', refresh); };
-  }, [activeItem, trackingSection, fetchFleet]);
+    return () => {
+      fleetRequest.current++;
+      clearInterval(interval);
+      window.removeEventListener('focus', refresh);
+      void supabase.removeChannel(channel);
+    };
+  }, [activeItem, trackingSection, fetchFleet, resources]);
 
   // Filtered workers based on search query
   const filteredWorkers = useMemo(() => {
@@ -443,23 +452,30 @@ function DashboardContent() {
           <RetainedView active={activeItem === 'chat'} fallback={<ViewLoading />}>
             <ChatView />
           </RetainedView>
-          <RetainedView active={['colaboradores', 'invitaciones'].includes(activeItem)} fallback={<ViewLoading />}>
-            <TeamManagementView onTeamChanged={fetchFleet} />
-          </RetainedView>
+          {canViewAdminSections && (
+            <RetainedView active={['colaboradores', 'invitaciones'].includes(activeItem)} fallback={<ViewLoading />}>
+              <TeamManagementView onTeamChanged={fetchFleet} />
+            </RetainedView>
+          )}
           <RetainedView active={activeItem === 'directorio-proyectos'} fallback={<ViewLoading />}>
             <ProjectDirectoryView key={user?.id} />
           </RetainedView>
           <RetainedView active={activeItem === 'agenda'} fallback={<ViewLoading />}>
-            <CompanyAgenda key={user?.id} />
+            {isAdmin ? (
+              <CompanyAgenda key={user?.id} />
+            ) : (
+              <CollaboratorTaskSchedule key={user?.id} />
+            )}
           </RetainedView>
-          <RetainedView active={activeItem === 'proyectos'} fallback={<ViewLoading />}>
-            <ProjectsManagementView mode="tasks" />
+          <RetainedView active={activeItem === 'tasks' || activeItem === 'proyectos'} fallback={<ViewLoading />}>
+            <TasksView key={user?.id} />
           </RetainedView>
           <RetainedView active={activeItem === 'garantias'} fallback={<ViewLoading />}>
             <WarrantyManagementView />
           </RetainedView>
-          <RetainedView active={activeItem === 'radar'} fallback={<ViewLoading />}>
-            <TrackingView
+          {canViewAdminSections && (
+            <RetainedView active={activeItem === 'radar'} fallback={<ViewLoading />}>
+              <TrackingView
               section={trackingSection}
               onSectionChange={setTrackingSection}
               map={<div className="h-full w-full overflow-hidden relative isolate">
@@ -491,6 +507,7 @@ function DashboardContent() {
               />}
             />
           </RetainedView>
+          )}
         </main>
       </div>
 

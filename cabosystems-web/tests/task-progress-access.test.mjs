@@ -7,6 +7,9 @@ const accessSource = readFileSync(new URL('../src/lib/taskProgressAccess.ts', im
 const compiledAccess = ts.transpileModule(accessSource, { compilerOptions: { module: ts.ModuleKind.ES2022 } }).outputText;
 const {
   buildTaskProgressScope,
+  canCreateTaskInTasks,
+  canDeleteTask,
+  canEditTask,
   canProgressTask,
   resolveFullTaskProjectIds,
 } = await import(`data:text/javascript;base64,${Buffer.from(compiledAccess).toString('base64')}`);
@@ -67,4 +70,29 @@ test('task workspace UI delegates progress permissions through taskProgressAcces
   assert.doesNotMatch(board, /isAdmin \|\| task\.asignado_a === user\?\.id/);
   assert.match(view, /getUserTaskAccessGrants/);
   assert.match(view, /resolveFullTaskProjectIds/);
+});
+
+test('integrador role may create tasks in Tasks and edit only own created tasks, never delete', () => {
+  const intProfile = { rol: 'integrador', activo: true };
+  const inactiveInt = { rol: 'integrador', activo: false };
+  const adminProfile = { rol: 'admin', activo: true };
+  const techProfile = { rol: 'instalador', activo: true };
+
+  assert.equal(canCreateTaskInTasks(intProfile), true);
+  assert.equal(canCreateTaskInTasks(inactiveInt), false);
+  assert.equal(canCreateTaskInTasks(techProfile), false);
+  assert.equal(canCreateTaskInTasks(adminProfile), true);
+
+  // Edit only own created tasks
+  assert.equal(canEditTask({ created_by: 'int-1' }, 'int-1', intProfile), true);
+  assert.equal(canEditTask({ created_by: 'int-2' }, 'int-1', intProfile), false);
+  assert.equal(canEditTask({ created_by: null }, 'int-1', intProfile), false);
+  assert.equal(canEditTask({ created_by: 'int-1' }, 'int-1', inactiveInt), false);
+  assert.equal(canEditTask({ created_by: 'int-1' }, 'tech-1', techProfile), false);
+  assert.equal(canEditTask({ created_by: 'int-1' }, 'admin-1', adminProfile), true);
+
+  // Never allow delete for integrador
+  assert.equal(canDeleteTask(intProfile), false);
+  assert.equal(canDeleteTask(techProfile), false);
+  assert.equal(canDeleteTask(adminProfile), true);
 });

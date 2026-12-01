@@ -81,7 +81,7 @@ test('chat uses groups prepared after mount and defers a stale-cache refresh', (
   const env = {
     profile: { id: 'technician' }, Date, lastFetchRef: { current: 0 },
     getCachedMyChatGroups: (owner, maxAge) => { assert.equal(owner, 'technician'); assert.equal(maxAge, 20000); return cached; },
-    setGroups: value => { rendered = value; }, setLoading: value => { loading = value; },
+    setGroups: value => { rendered = value; }, applyGroups: value => { rendered = value; }, setLoading: value => { loading = value; },
     afterTabPaint: task => { scheduled++; refresh = task; return () => {}; }, loadGroups: () => { fetches++; },
   };
   vm.runInNewContext(`effect = (${callback})`, env);

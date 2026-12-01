@@ -1,21 +1,23 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  CheckCircle2, ChevronRight, CircleDashed,
-  Clock3, Loader2, PackageCheck, Plus, ShieldCheck, Trash2, X,
+  AlignLeft, Bell, CalendarDays, Check, CheckCircle2, ChevronRight, CircleDashed,
+  Clock3, Cpu, GripHorizontal, Loader2, MapPin, PackageCheck, Plus, ShieldCheck, Trash2, UserCheck, X,
 } from 'lucide-react';
 import { useAdminAuth } from '../../context/AdminAuthContext';
 import { useTranslation } from '../../context/LanguageContext';
 import { useSidebar } from '../../context/SidebarContext';
 import { supabase } from '../../lib/supabase';
 import {
-  createWarrantyCase, deleteWarrantyCase, getWarrantyCases, getWarrantyProjects, updateWarrantyCase,
-  warrantyFolio, type WarrantyArea, type WarrantyCase, type WarrantyProject,
+  createWarrantyCase, deleteWarrantyCase, getWarrantyCases, getWarrantyProjects, getWarrantyStaff, updateWarrantyCase,
+  warrantyFolio, type WarrantyArea, type WarrantyCase, type WarrantyPerson, type WarrantyProject,
   type WarrantyStatus,
 } from '../../lib/warrantyApi';
 import { allowedWarrantyStatuses, canonicalWarrantyStatus, isClosedWarrantyStatus } from '../../lib/warrantyWorkflow';
+import { filterAndSortWarrantyCases } from '../../lib/warrantySearch';
 import { AppSelect } from '../ui/AppSelect';
 import { WarrantyDatePicker } from './WarrantyDatePicker';
 import { WarrantyProjectSelect } from './WarrantyProjectSelect';
+import './WarrantyManagementView.css';
 
 type Filter = 'all' | 'open' | 'waiting' | 'closed';
 
@@ -35,6 +37,7 @@ const labels = {
     history: 'Historial', createdBy: 'Proceso levantado por', created: 'Caso registrado', cancel: 'Cancelar', create: 'Crear caso', creating: 'Creando…', deleteCase: 'Eliminar garantía', deleting: 'Eliminando…', deleteConfirm: '¿Eliminar {folio}? Esta acción también eliminará su historial y no se puede deshacer.', deleteError: 'No se pudo eliminar la garantía.',
     selectVilla: 'Villa', noVilla: 'Selecciona una villa', optional: 'Opcional', required: 'Completa los campos requeridos.', loadError: 'No se pudieron cargar las garantías.', saveError: 'No se pudo guardar el caso. Intenta de nuevo.',
     currentUser: 'Se asignará automáticamente a', today: 'Hoy', status: 'Estado', updated: 'Actualizado', selectCase: 'Selecciona un caso para consultar su seguimiento.',
+    notifyPurchasing: 'Notificar a compras', reassign: 'Reasignar', reassignResponsible: 'Reasignar responsable',
   },
   en: {
     title: 'Warranty control', subtitle: 'Clear cases, visible ownership and follow-up in one place.',
@@ -48,6 +51,7 @@ const labels = {
     history: 'History', createdBy: 'Process opened by', created: 'Case registered', cancel: 'Cancel', create: 'Create case', creating: 'Creating…', deleteCase: 'Delete warranty', deleting: 'Deleting…', deleteConfirm: 'Delete {folio}? This also deletes its history and cannot be undone.', deleteError: 'The warranty could not be deleted.',
     selectVilla: 'Villa', noVilla: 'Select a villa', optional: 'Optional', required: 'Complete the required fields.', loadError: 'Warranties could not be loaded.', saveError: 'The case could not be saved. Try again.',
     currentUser: 'Automatically assigned to', today: 'Today', status: 'Status', updated: 'Updated', selectCase: 'Select a case to review its follow-up.',
+    notifyPurchasing: 'Notify purchasing', reassign: 'Reassign', reassignResponsible: 'Reassign responsible',
   },
 } as const;
 
@@ -67,7 +71,8 @@ function statusStyle(status: WarrantyStatus) {
 }
 
 function formatDate(value: string, locale: string, withTime = false) {
-  return new Intl.DateTimeFormat(locale, withTime ? { dateStyle: 'medium', timeStyle: 'short' } : { dateStyle: 'medium' }).format(new Date(value));
+  const formatted = new Intl.DateTimeFormat(locale, withTime ? { dateStyle: 'medium', timeStyle: 'short' } : { dateStyle: 'medium' }).format(new Date(value));
+  return formatted.replace(/\s+([ap]\.?\s?m\.?)/i, '\u00A0$1');
 }
 
 function todayDateKey() {
@@ -92,7 +97,7 @@ function StatusBadge({ status, copy, compact = false }: { status: WarrantyStatus
   return <span className={`inline-flex items-center rounded-full border font-semibold ${compact ? 'px-2 py-0.5 text-[10px]' : 'px-2.5 py-1 text-[11px]'} ${statusStyle(status)}`}>{statusLabel(copy, status)}</span>;
 }
 
-function ManagementRouteListbox({ value, onChange, copy, compact = false }: {
+export function ManagementRouteListbox({ value, onChange, copy, compact = false }: {
   value: WarrantyArea;
   onChange: (area: WarrantyArea) => void;
   copy: typeof labels.es | typeof labels.en;
@@ -104,30 +109,6 @@ function ManagementRouteListbox({ value, onChange, copy, compact = false }: {
   </AppSelect>;
 }
 
-/** Start-date field wrapper using the shared date picker with its inline Today action. */
-function StartDateField({ value, onChange, locale, todayKey, copy, compact = false, className = '' }: {
-  value: string;
-  onChange: (value: string) => void;
-  locale: string;
-  todayKey: string;
-  copy: typeof labels.es | typeof labels.en;
-  compact?: boolean;
-  className?: string;
-}) {
-  return <div className={`min-w-0 ${className}`}>
-    <span className={`${compact ? 'mb-1 text-[11px]' : 'mb-1.5 text-xs'} block truncate font-medium text-slate-600`}>
-      {copy.deadline} <span className="font-normal text-slate-400">({copy.optional})</span>
-    </span>
-    <WarrantyDatePicker
-      compact={compact}
-      value={value}
-      onChange={onChange}
-      locale={locale}
-      todayKey={todayKey}
-    />
-  </div>;
-}
-
 export function WarrantyManagementView() {
   const { user, adminProfile } = useAdminAuth();
   const { language, locale } = useTranslation();
@@ -136,6 +117,7 @@ export function WarrantyManagementView() {
   const todayKey = todayDateKey();
   const [cases, setCases] = useState<WarrantyCase[]>([]);
   const [projects, setProjects] = useState<WarrantyProject[]>([]);
+  const [staff, setStaff] = useState<WarrantyPerson[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [filter, setFilter] = useState<Filter>('all');
@@ -146,15 +128,25 @@ export function WarrantyManagementView() {
   const [deleting, setDeleting] = useState(false);
   const [formError, setFormError] = useState('');
   const createRequest = useRef(warrantyCreateVersion);
-  const [createForm, setCreateForm] = useState({ project_id: '', location: '', equipment: '', serial_number: '', mac_address: '', issue: '', area: 'operations' as WarrantyArea, warranty_until: '', last_note: '' });
-  const [updateForm, setUpdateForm] = useState({ status: 'registered' as WarrantyStatus, area: 'operations' as WarrantyArea, warranty_until: '', last_note: '' });
+  const [createForm, setCreateForm] = useState(() => ({ project_id: '', location: '', equipment: '', serial_number: '', mac_address: '', issue: '', area: 'supplier' as WarrantyArea, warranty_until: todayDateKey(), last_note: '' }));
+  const [showIssue, setShowIssue] = useState(false);
+  const [showIdentifiers, setShowIdentifiers] = useState(false);
+  const issueRef = useRef<HTMLTextAreaElement>(null);
+  const serialRef = useRef<HTMLTextAreaElement>(null);
+  const equipmentInputRef = useRef<HTMLInputElement>(null);
+  const [updateForm, setUpdateForm] = useState({ status: 'registered' as WarrantyStatus, area: 'supplier' as WarrantyArea, warranty_until: '', last_note: '', responsible_id: '' });
 
   const load = useCallback(async () => {
     setError('');
     try {
-      const [nextCases, nextProjects] = await Promise.all([getWarrantyCases(), getWarrantyProjects()]);
+      const [nextCases, nextProjects, nextStaff] = await Promise.all([
+        getWarrantyCases(),
+        getWarrantyProjects(),
+        getWarrantyStaff().catch(() => [] as WarrantyPerson[]),
+      ]);
       setCases(nextCases);
       setProjects(nextProjects);
+      setStaff(nextStaff);
       setSelectedId((current) => current && nextCases.some(item => item.id === current) ? current : nextCases[0]?.id ?? null);
     } catch (loadError) {
       console.error('Warranty load failed:', loadError);
@@ -165,20 +157,34 @@ export function WarrantyManagementView() {
   useEffect(() => { void load(); }, [load]);
   useEffect(() => {
     if (!user?.id) return;
+    let reloadTimer: ReturnType<typeof setTimeout> | undefined;
+    const scheduleReload = () => {
+      if (reloadTimer) clearTimeout(reloadTimer);
+      reloadTimer = setTimeout(() => { void load(); }, 400);
+    };
     const channel = supabase.channel(`warranty-cases-${user.id}-${++warrantyChannelSequence}`)
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'warranty_cases' }, () => { void load(); })
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'warranty_case_updates' }, () => { void load(); })
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'warranty_cases' }, scheduleReload)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'warranty_case_updates' }, scheduleReload)
       .subscribe();
-    return () => { void supabase.removeChannel(channel); };
+    return () => {
+      if (reloadTimer) clearTimeout(reloadTimer);
+      void supabase.removeChannel(channel);
+    };
   }, [user?.id, load]);
 
   const selected = cases.find(item => item.id === selectedId) ?? null;
   useEffect(() => {
     if (!selected) return;
-    setUpdateForm({ status: canonicalWarrantyStatus(selected.status), area: managementAreas.includes(selected.area) ? selected.area : 'operations', warranty_until: selected.warranty_until || '', last_note: '' });
+    setUpdateForm({
+      status: canonicalWarrantyStatus(selected.status),
+      area: managementAreas.includes(selected.area) ? selected.area : 'operations',
+      warranty_until: selected.warranty_until || '',
+      last_note: '',
+      responsible_id: selected.responsible_id,
+    });
     setUpdateOpen(false);
     setFormError('');
-  }, [selected?.id, selected?.status, selected?.area, selected?.warranty_until]);
+  }, [selected?.id, selected?.status, selected?.area, selected?.warranty_until, selected?.responsible_id]);
 
   useEffect(() => {
     if (!updateOpen) return;
@@ -189,6 +195,15 @@ export function WarrantyManagementView() {
     return () => document.removeEventListener('keydown', onKeyDown);
   }, [updateOpen, saving]);
 
+  useEffect(() => {
+    if (!createOpen) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape' && !saving) setCreateOpen(false);
+    };
+    document.addEventListener('keydown', onKeyDown);
+    return () => document.removeEventListener('keydown', onKeyDown);
+  }, [createOpen, saving]);
+
   const counts = useMemo(() => ({
     all: cases.length,
     open: cases.filter(item => ['registered', 'review'].includes(item.status)).length,
@@ -197,20 +212,26 @@ export function WarrantyManagementView() {
   }), [cases]);
 
   const filtered = useMemo(() => {
-    const needle = warrantySearchQuery.trim().toLocaleLowerCase();
-    return cases.filter(item => {
-      if (filter === 'open' && !['registered', 'review'].includes(item.status)) return false;
-      if (filter === 'waiting' && item.status !== 'waiting') return false;
-      if (filter === 'closed' && !['resolved', 'rejected'].includes(item.status)) return false;
-      if (!needle) return true;
-      return [warrantyFolio(item.case_number), item.project?.desarrollo, item.project?.villa, item.equipment, item.serial_number, item.mac_address, item.location, item.issue, item.responsible?.nombre]
-        .some(value => value?.toLocaleLowerCase().includes(needle));
-    });
+    return filterAndSortWarrantyCases(cases, warrantySearchQuery, filter);
   }, [cases, filter, warrantySearchQuery]);
 
+  useEffect(() => {
+    if (filtered.length > 0) {
+      if (!selectedId || !filtered.some(c => c.id === selectedId)) {
+        setSelectedId(filtered[0].id);
+      }
+    } else if (warrantySearchQuery.trim()) {
+      if (selectedId) setSelectedId(null);
+    }
+  }, [filtered, selectedId, warrantySearchQuery]);
+
   const openCreate = useCallback(() => {
-    setCreateForm({ project_id: '', location: '', equipment: '', serial_number: '', mac_address: '', issue: '', area: 'operations', warranty_until: '', last_note: '' });
-    setFormError(''); setCreateOpen(true);
+    setCreateForm({ project_id: '', location: '', equipment: '', serial_number: '', mac_address: '', issue: '', area: 'supplier', warranty_until: todayDateKey(), last_note: '' });
+    setFormError('');
+    setShowIssue(false);
+    setShowIdentifiers(false);
+    setCreateOpen(true);
+    setTimeout(() => equipmentInputRef.current?.focus(), 60);
   }, []);
 
   useEffect(() => {
@@ -226,7 +247,14 @@ export function WarrantyManagementView() {
 
   const submitCreate = async (event: React.FormEvent) => {
     event.preventDefault();
-    if (!user?.id || !createForm.project_id || !createForm.location.trim() || !createForm.equipment.trim() || !createForm.issue.trim()) { setFormError(copy.required); return; }
+    if (!user?.id || !createForm.project_id || !createForm.location.trim() || !createForm.equipment.trim() || !createForm.issue.trim()) {
+      setFormError(copy.required);
+      if (!createForm.issue.trim()) {
+        setShowIssue(true);
+        setTimeout(() => issueRef.current?.focus(), 60);
+      }
+      return;
+    }
     setSaving(true); setFormError('');
     try {
       const created = await createWarrantyCase({ ...createForm, responsible_id: user.id });
@@ -237,10 +265,30 @@ export function WarrantyManagementView() {
 
   const openUpdate = () => {
     if (!selected) return;
-    setUpdateForm({ status: canonicalWarrantyStatus(selected.status), area: managementAreas.includes(selected.area) ? selected.area : 'operations', warranty_until: selected.warranty_until || '', last_note: '' });
+    setUpdateForm({
+      status: canonicalWarrantyStatus(selected.status),
+      area: managementAreas.includes(selected.area) ? selected.area : 'operations',
+      warranty_until: selected.warranty_until || '',
+      last_note: '',
+      responsible_id: selected.responsible_id,
+    });
     setFormError('');
     setUpdateOpen(true);
   };
+
+  const manager = Boolean(adminProfile?.rol && ['admin', 'supervisor_instalacion', 'aux_operaciones'].includes(adminProfile.rol));
+  const canReassign = Boolean(adminProfile?.rol === 'admin' || manager);
+  const hasVillaAccess = Boolean(selected?.project_id && projects.some(project => project.id === selected.project_id));
+  const canUpdate = Boolean(selected && !isClosedWarrantyStatus(selected.status) && (selected.responsible_id === user?.id || manager || hasVillaAccess));
+  const canDelete = Boolean(selected && (selected.responsible_id === user?.id || manager));
+
+  const staffOptions = useMemo(() => {
+    const list = [...staff];
+    if (selected?.responsible && !list.some(p => p.id === selected.responsible?.id)) {
+      list.unshift(selected.responsible);
+    }
+    return list;
+  }, [staff, selected?.responsible]);
 
   const submitUpdate = async (event: React.FormEvent) => {
     event.preventDefault();
@@ -248,17 +296,19 @@ export function WarrantyManagementView() {
     if (!allowedWarrantyStatuses(selected.status).includes(updateForm.status)) { setFormError(copy.saveError); return; }
     setSaving(true); setFormError('');
     try {
-      const updated = await updateWarrantyCase(selected.id, updateForm);
+      const isReassignment = Boolean(canReassign && updateForm.responsible_id && updateForm.responsible_id !== selected.responsible_id);
+      const updated = await updateWarrantyCase(selected.id, {
+        status: updateForm.status,
+        area: updateForm.area,
+        warranty_until: updateForm.warranty_until,
+        last_note: updateForm.last_note,
+        ...(canReassign && updateForm.responsible_id ? { responsible_id: updateForm.responsible_id, isReassignment } : {}),
+      });
       setCases(current => current.map(item => item.id === updated.id ? updated : item));
       setUpdateOpen(false);
-    } catch (saveError) { console.error('Warranty update failed:', saveError); setFormError(copy.saveError); }
+    } catch (saveError: any) { console.error('Warranty update failed:', saveError); setFormError(saveError?.message || copy.saveError); }
     finally { setSaving(false); }
   };
-
-  const manager = Boolean(adminProfile?.rol && ['admin', 'supervisor_instalacion', 'aux_operaciones'].includes(adminProfile.rol));
-  const hasVillaAccess = Boolean(selected?.project_id && projects.some(project => project.id === selected.project_id));
-  const canUpdate = Boolean(selected && !isClosedWarrantyStatus(selected.status) && (selected.responsible_id === user?.id || manager || hasVillaAccess));
-  const canDelete = Boolean(selected && (selected.responsible_id === user?.id || manager));
 
   const removeSelected = async () => {
     if (!selected || !canDelete || deleting) return;
@@ -312,7 +362,21 @@ export function WarrantyManagementView() {
             return <button key={item.id} type="button" onClick={() => setSelectedId(item.id)} className={`mb-1 w-full rounded-xl border px-3 py-2 text-left transition-colors ${selectedId === item.id ? 'border-orange-300 bg-orange-50/60' : 'border-transparent hover:border-slate-200 hover:bg-slate-50'}`}>
             <div className="flex items-center gap-2.5">
               <div className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg ${item.status === 'waiting' ? 'bg-orange-100 text-orange-700' : 'bg-slate-100 text-slate-600'}`}><PackageCheck size={16} /></div>
-               <div className="min-w-0 flex-1"><div className="flex items-center justify-between gap-2"><p className="min-w-0 truncate text-[13px] font-semibold leading-tight text-slate-900">{item.equipment}</p>{cardLocation ? <span title={cardLocation} className="max-w-[45%] shrink-0 truncate text-[11px] font-medium text-slate-400">{cardLocation}</span> : null}</div><p className="mt-0.5 truncate text-xs leading-tight text-slate-500">{item.project ? `${item.project.desarrollo} - ${item.project.villa}` : item.location}</p><div className="mt-1.5 flex items-center justify-between gap-2"><StatusBadge compact status={item.status} copy={copy} /><span className="truncate text-[11px] text-slate-500">{item.responsible?.nombre || copy.responsible}</span></div></div>
+               <div className="min-w-0 flex-1">
+                 <div className="flex items-center justify-between gap-2">
+                   <div className="flex min-w-0 items-center gap-1.5">
+                     <p className="min-w-0 truncate text-[13px] font-semibold leading-tight text-slate-900">{item.equipment}</p>
+                     <span className="text-slate-300">·</span>
+                     <span className="shrink-0 text-xs text-slate-500">{warrantyFolio(item.case_number)}</span>
+                   </div>
+                   {cardLocation ? <span title={cardLocation} className="max-w-[40%] shrink-0 truncate text-[11px] font-medium text-slate-400">{cardLocation}</span> : null}
+                 </div>
+                 <p className="mt-0.5 truncate text-xs leading-tight text-slate-500">{item.project ? `${item.project.desarrollo} - ${item.project.villa}` : item.location}</p>
+                 <div className="mt-1.5 flex items-center justify-between gap-2">
+                   <StatusBadge compact status={item.status} copy={copy} />
+                   <span className="truncate text-[11px] text-slate-500">{item.responsible?.nombre || copy.responsible}</span>
+                 </div>
+               </div>
               <ChevronRight size={15} className="shrink-0 text-slate-300" />
             </div>
           </button>;
@@ -322,10 +386,26 @@ export function WarrantyManagementView() {
 
       <div className="min-h-0 overflow-y-auto bg-slate-50/45">
         {!selected ? <div className="flex h-full min-h-72 flex-col items-center justify-center px-8 text-center"><ShieldCheck size={38} className="text-slate-300" /><p className="mt-3 max-w-xs text-sm leading-6 text-slate-500">{copy.selectCase}</p></div> : <div className="flex min-h-full flex-col gap-3 p-4 lg:h-full">
+          <div className="flex shrink-0 items-center justify-between gap-3">
+            <div className="flex min-w-0 items-center gap-2">
+              <h2 className="truncate text-base font-bold text-slate-900">{selected.equipment}</h2>
+              <span className="rounded-md bg-slate-100 px-2 py-0.5 text-xs font-medium text-slate-500">{warrantyFolio(selected.case_number)}</span>
+            </div>
+            {canReassign && !isClosedWarrantyStatus(selected.status) ? (
+              <button
+                type="button"
+                onClick={openUpdate}
+                className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-brand-500 bg-brand-500 px-3 text-xs font-semibold text-white shadow-xs transition-colors hover:bg-brand-600 focus:outline-none focus:ring-2 focus:ring-brand-500/25 active:scale-95"
+              >
+                <UserCheck size={14} />
+                <span>{copy.reassignResponsible}</span>
+              </button>
+            ) : null}
+          </div>
           <div className="grid shrink-0 grid-cols-2 gap-px overflow-hidden rounded-xl border border-slate-200 bg-slate-200 sm:grid-cols-3">
             <div className="bg-white px-4 py-2.5"><p className="text-[11px] font-medium text-slate-400">{copy.villa}</p><p title={selected.project ? `${selected.project.desarrollo} - ${selected.project.villa}` : undefined} className="mt-0.5 truncate text-sm font-semibold text-slate-800">{selected.project ? `${selected.project.desarrollo} - ${selected.project.villa}` : '—'}</p></div>
-            <div className="bg-white px-4 py-2.5"><p className="text-[11px] font-medium text-slate-400">{copy.serial}</p><p title={selected.serial_number || undefined} className="mt-0.5 truncate text-sm font-semibold text-slate-800">{selected.serial_number || '—'}</p></div>
-            <div className="bg-white px-4 py-2.5"><p className="text-[11px] font-medium text-slate-400">{copy.macAddress}</p><p className="mt-0.5 truncate font-mono text-sm font-semibold text-slate-800">{selected.mac_address || '—'}</p></div>
+            <div className="bg-white px-4 py-2.5"><p className="text-[11px] font-medium text-slate-400">{copy.serial}</p><p title={selected.serial_number || undefined} className="mt-0.5 whitespace-pre-line break-words text-sm font-semibold text-slate-800">{selected.serial_number || '—'}</p></div>
+            <div className="bg-white px-4 py-2.5"><p className="text-[11px] font-medium text-slate-400">{copy.macAddress}</p><p className="mt-0.5 truncate text-sm font-semibold text-slate-800">{selected.mac_address || '—'}</p></div>
             <div className="bg-white px-4 py-2.5"><p className="text-[11px] font-medium text-slate-400">{copy.responsible}</p><p title={selected.responsible?.nombre || undefined} className="mt-0.5 truncate text-sm font-semibold text-slate-800">{selected.responsible?.nombre || '—'}</p></div>
             <div className="bg-white px-4 py-2.5"><p className="text-[11px] font-medium text-slate-400">{copy.villaArea}</p><p title={warrantyLocation(selected) || undefined} className="mt-0.5 truncate text-sm font-semibold text-slate-800">{warrantyLocation(selected) || '—'}</p></div>
             <div className="bg-white px-4 py-2.5"><p className="text-[11px] font-medium text-slate-400">{copy.deadline}</p><p className="mt-0.5 text-sm font-semibold text-slate-800">{selected.warranty_until ? formatDate(`${selected.warranty_until}T12:00:00`, locale) : copy.noDeadline}</p></div>
@@ -345,7 +425,7 @@ export function WarrantyManagementView() {
               </div>
             </div>
             <div className="min-h-0 flex-1 overflow-y-auto p-4">
-              <ol className="space-y-0">{selected.updates.map((update, index) => <li key={update.id} className="relative flex gap-3 pb-5 last:pb-0"><div className="relative z-10 mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-slate-200 bg-white text-brand-500">{index === 0 ? <Clock3 size={14} /> : <CircleDashed size={14} />}</div>{index < selected.updates.length - 1 ? <span className="absolute left-[13px] top-7 h-[calc(100%-28px)] w-px bg-slate-200" /> : null}<div className="min-w-0 flex-1"><div className="flex flex-wrap items-center justify-between gap-2"><p className="text-xs font-semibold text-slate-700">{statusLabel(copy, update.status)}</p><time className="text-[10px] text-slate-400">{formatDate(update.created_at, locale, true)}</time></div>{update.note ? <p className="mt-1 whitespace-pre-wrap text-xs leading-5 text-slate-600">{update.note}</p> : null}<p className="mt-1 text-[10px] text-slate-400">{areaLabel(copy, update.area)} · {update.actor?.nombre || selected.responsible?.nombre}</p></div></li>)}</ol>
+              <ol className="space-y-0">{selected.updates.map((update, index) => <li key={update.id} className="relative flex gap-3 pb-5 last:pb-0"><div className="relative z-10 mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-slate-200 bg-white text-brand-500">{index === 0 ? <Clock3 size={14} /> : <CircleDashed size={14} />}</div>{index < selected.updates.length - 1 ? <span className="absolute left-[13px] top-7 h-[calc(100%-28px)] w-px bg-slate-200" /> : null}<div className="min-w-0 flex-1"><div className="flex items-center justify-between gap-2"><p className="min-w-0 truncate text-xs font-semibold text-slate-700">{statusLabel(copy, update.status)}</p><time className="shrink-0 text-[10px] text-slate-400 whitespace-nowrap">{formatDate(update.created_at, locale, true)}</time></div>{update.note ? <p className="mt-1 whitespace-pre-wrap text-xs leading-5 text-slate-600">{update.note}</p> : null}<p className="mt-1 text-[10px] text-slate-400">{update.actor?.nombre || selected.responsible?.nombre}</p></div></li>)}</ol>
             </div>
             {isClosedWarrantyStatus(selected.status) ? <div className="flex shrink-0 items-center gap-2.5 border-t border-slate-100 bg-slate-50 px-4 py-2.5 text-xs font-medium text-slate-600"><CheckCircle2 size={15} className="shrink-0 text-slate-700" />{copy.closedCase}</div> : null}
           </div>
@@ -353,89 +433,403 @@ export function WarrantyManagementView() {
       </div>
     </div>
 
-    {updateOpen && selected && canUpdate ? <div className="fixed inset-0 z-[1200] flex items-center justify-center bg-slate-950/40 p-4" onMouseDown={event => { if (event.target === event.currentTarget && !saving) setUpdateOpen(false); }}><form onSubmit={submitUpdate} role="dialog" aria-modal="true" aria-labelledby="update-warranty-title" className="max-h-[92dvh] w-full max-w-xl overflow-y-auto rounded-2xl border border-slate-200 bg-white shadow-2xl"><div className="sticky top-0 z-10 flex items-center justify-between border-b border-slate-200 bg-white px-5 py-4"><div><h3 id="update-warranty-title" className="text-lg font-semibold text-slate-900">{copy.followUp}</h3><p className="mt-0.5 text-xs text-slate-500">{warrantyFolio(selected.case_number)} · {selected.equipment}</p></div><button type="button" disabled={saving} onClick={() => setUpdateOpen(false)} aria-label={copy.cancel} className="flex h-9 w-9 items-center justify-center rounded-lg text-slate-400 hover:bg-slate-100"><X size={19} /></button></div><div className="grid gap-4 p-5 sm:grid-cols-2">
-      <div className="sm:col-span-2">
-        <span className="mb-1.5 block text-xs font-medium text-slate-600">{copy.stage} <span className="text-brand-500">*</span></span>
-        <div role="radiogroup" aria-label={copy.stage} className="flex w-full items-center gap-[3px] rounded-[10px] border border-slate-200 bg-slate-100 p-[3px]">
-          {allowedWarrantyStatuses(selected.status).map(status => {
-            const active = updateForm.status === status;
-            return (
+    {updateOpen && selected && canUpdate ? (
+      <div
+        className="warranty-gcal-backdrop"
+        onMouseDown={event => {
+          if (event.target === event.currentTarget && !saving) setUpdateOpen(false);
+        }}
+      >
+        <div
+          className="warranty-gcal-modal"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="update-warranty-title"
+          tabIndex={-1}
+        >
+          <header className="warranty-gcal-topbar">
+            <div className="warranty-gcal-drag-handle" aria-hidden="true" title="CaboSystems">
+              <GripHorizontal size={18} />
+            </div>
+            <button
+              type="button"
+              disabled={saving}
+              onClick={() => setUpdateOpen(false)}
+              aria-label={copy.cancel}
+              className="warranty-gcal-close-btn"
+            >
+              <X size={18} />
+            </button>
+          </header>
+
+          <form onSubmit={submitUpdate} className="warranty-gcal-form">
+            {/* Header: Title, Case info & Stage pills */}
+            <div className="warranty-gcal-header">
+              <div className="flex items-center gap-2">
+                <h3 id="update-warranty-title" className="text-lg font-bold text-slate-900 tracking-tight">
+                  {copy.followUp}
+                </h3>
+                <span className="rounded-md bg-orange-50 px-2 py-0.5 text-xs font-semibold text-brand-700 border border-orange-200/70">
+                  {warrantyFolio(selected.case_number)}
+                </span>
+              </div>
+              <p className="mt-0.5 truncate text-xs font-medium text-slate-500">
+                {selected.equipment}{selected.project ? ` · ${selected.project.desarrollo} - ${selected.project.villa}` : (selected.location ? ` · ${selected.location}` : '')}
+              </p>
+
+              {/* Status / Stage pills (styled like Google Calendar pills) */}
+              <div role="radiogroup" aria-label={copy.stage} className="mt-3 flex w-full items-center gap-2">
+                {allowedWarrantyStatuses(selected.status).map(status => {
+                  const active = updateForm.status === status;
+                  return (
+                    <button
+                      key={status}
+                      type="button"
+                      role="radio"
+                      aria-checked={active}
+                      onClick={() => setUpdateForm(current => ({ ...current, status }))}
+                      className={`flex h-8 items-center justify-center rounded-lg px-3.5 text-xs font-semibold transition-all outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-500 ${
+                        active
+                          ? 'bg-brand-500 text-white shadow-xs'
+                          : 'bg-slate-100 text-slate-600 hover:bg-slate-200/80 hover:text-slate-900'
+                      }`}
+                    >
+                      {statusLabel(copy, status)}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Scrollable Body */}
+            <div className="warranty-gcal-body">
+              {/* Row 1: Reasignar responsable (if canReassign) */}
+              {canReassign ? (
+                <div className="warranty-gcal-row is-centered">
+                  <UserCheck className="warranty-gcal-row-icon" size={20} aria-hidden="true" />
+                  <div className="warranty-gcal-row-content">
+                    <AppSelect
+                      aria-label={copy.responsible}
+                      value={updateForm.responsible_id}
+                      onChange={event => {
+                        const nextId = event.target.value;
+                        setUpdateForm(current => {
+                          const nextPerson = staffOptions.find(p => p.id === nextId);
+                          const isDifferent = nextId !== selected.responsible_id;
+                          const autoNote = isDifferent && !current.last_note
+                            ? `Reasignado a ${nextPerson?.nombre || 'nuevo responsable'}.`
+                            : current.last_note;
+                          return { ...current, responsible_id: nextId, last_note: autoNote };
+                        });
+                      }}
+                      style={{ height: 44, minHeight: 44, fontSize: 13.5 }}
+                      className="w-full"
+                    >
+                      {staffOptions.map(person => (
+                        <option key={person.id} value={person.id}>
+                          {person.nombre}{person.rol ? ` (${person.rol})` : ''}
+                        </option>
+                      ))}
+                    </AppSelect>
+                  </div>
+                </div>
+              ) : null}
+
+              {/* Row 2: Fecha de inicio / Deadline */}
+              <div className="warranty-gcal-row is-centered">
+                <CalendarDays className="warranty-gcal-row-icon" size={20} aria-hidden="true" />
+                <div className="warranty-gcal-row-content">
+                  <WarrantyDatePicker
+                    value={updateForm.warranty_until}
+                    onChange={val => setUpdateForm(current => ({ ...current, warranty_until: val }))}
+                    locale={locale}
+                    todayKey={todayKey}
+                    placeholder={`${copy.deadline} (${copy.optional})`}
+                    className="w-full"
+                  />
+                </div>
+              </div>
+
+              {/* Row 3: Notificar a compras */}
+              <div className="warranty-gcal-row is-centered">
+                <Bell className="warranty-gcal-row-icon" size={20} aria-hidden="true" />
+                <div className="warranty-gcal-row-content">
+                  <label className="warranty-gcal-checkbox-label">
+                    <input
+                      type="checkbox"
+                      checked={updateForm.area === 'operations'}
+                      onChange={event => setUpdateForm(current => ({ ...current, area: event.target.checked ? 'operations' : 'supplier' }))}
+                      className="sr-only"
+                    />
+                    <span
+                      className={`warranty-gcal-checkbox-box ${updateForm.area === 'operations' ? 'is-checked' : ''}`}
+                      aria-hidden="true"
+                    >
+                      {updateForm.area === 'operations' && <Check size={12} strokeWidth={3} className="text-white" />}
+                    </span>
+                    <span className="warranty-gcal-checkbox-text">{copy.notifyPurchasing}</span>
+                  </label>
+                </div>
+              </div>
+
+              {/* Row 4: Nota de seguimiento */}
+              <div className="warranty-gcal-row is-top">
+                <AlignLeft className="warranty-gcal-row-icon" size={20} aria-hidden="true" />
+                <div className="warranty-gcal-row-content">
+                  <textarea
+                    required
+                    rows={4}
+                    value={updateForm.last_note}
+                    onChange={event => setUpdateForm(current => ({ ...current, last_note: event.target.value }))}
+                    placeholder={`${copy.note} * (Describe los avances o motivo del cambio)...`}
+                    className="warranty-gcal-textarea"
+                  />
+                </div>
+              </div>
+
+              {/* Form Error display */}
+              {formError ? (
+                <div role="alert" className="rounded-lg bg-orange-50 border border-orange-200 px-3.5 py-2 text-xs font-medium text-orange-700">
+                  {formError}
+                </div>
+              ) : null}
+            </div>
+
+            {/* Footer */}
+            <footer className="warranty-gcal-footer">
               <button
-                key={status}
                 type="button"
-                role="radio"
-                aria-checked={active}
-                onClick={() => setUpdateForm(current => ({ ...current, status }))}
-                className={`flex h-[38px] flex-1 items-center justify-center whitespace-nowrap rounded-[7px] px-3 text-sm transition-colors outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-500 ${
-                  active
-                    ? 'bg-brand-500 font-semibold text-white shadow-xs'
-                    : 'font-medium text-slate-600 hover:bg-slate-200 hover:text-slate-900'
-                }`}
+                disabled={saving}
+                onClick={() => setUpdateOpen(false)}
+                className="warranty-gcal-btn-cancel"
               >
-                {statusLabel(copy, status)}
+                {copy.cancel}
               </button>
-            );
-          })}
+              <button
+                disabled={saving}
+                className="warranty-gcal-btn-primary"
+              >
+                {saving ? copy.saving : copy.save}
+              </button>
+            </footer>
+          </form>
         </div>
       </div>
-      <div><label className="mb-1.5 block text-xs font-medium text-slate-600">{copy.managementRoute} <span className="text-brand-500">*</span></label><ManagementRouteListbox value={updateForm.area} onChange={area => setUpdateForm(current => ({ ...current, area }))} copy={copy} /></div>
-      <StartDateField value={updateForm.warranty_until} onChange={val => setUpdateForm(current => ({ ...current, warranty_until: val }))} locale={locale} todayKey={todayKey} copy={copy} />
-      <div className="sm:col-span-2"><label className="mb-1.5 block text-xs font-medium text-slate-600">{copy.note} <span className="text-brand-500">*</span></label><textarea required rows={4} value={updateForm.last_note} onChange={event => setUpdateForm(current => ({ ...current, last_note: event.target.value }))} placeholder={copy.notePlaceholder} className="w-full resize-none rounded-lg border border-slate-200 px-3 py-2.5 text-sm leading-5 outline-none focus:border-brand-500" /></div>
-      {formError ? <p role="alert" className="text-xs text-orange-700 sm:col-span-2">{formError}</p> : null}
-    </div><div className="sticky bottom-0 flex justify-end gap-2 border-t border-slate-200 bg-white px-5 py-4"><button type="button" disabled={saving} onClick={() => setUpdateOpen(false)} className="h-10 rounded-lg border border-slate-200 px-4 text-sm font-semibold text-slate-600 hover:bg-slate-50">{copy.cancel}</button><button disabled={saving} className="inline-flex h-10 items-center gap-2 rounded-lg bg-brand-500 px-4 text-sm font-semibold text-white hover:bg-brand-600 disabled:opacity-50"><CheckCircle2 size={16} />{saving ? copy.saving : copy.save}</button></div></form></div> : null}
+    ) : null}
 
-    {createOpen ? <div className="fixed inset-0 z-[1200] flex items-center justify-center bg-slate-950/40 p-4" onMouseDown={event => { if (event.target === event.currentTarget && !saving) setCreateOpen(false); }}><form onSubmit={submitCreate} role="dialog" aria-modal="true" aria-labelledby="new-warranty-title" className="max-h-[92dvh] w-full max-w-2xl overflow-y-auto rounded-2xl border border-slate-200 bg-white shadow-2xl"><div className="sticky top-0 z-10 flex items-center justify-between border-b border-slate-200 bg-white px-5 py-4"><div><h3 id="new-warranty-title" className="text-lg font-semibold text-slate-900">{copy.newCase}</h3><p className="mt-1 text-xs text-slate-500">{copy.currentUser} <strong>{adminProfile?.nombre || user?.email}</strong></p></div><button type="button" disabled={saving} onClick={() => setCreateOpen(false)} className="flex h-9 w-9 items-center justify-center rounded-lg text-slate-400 hover:bg-slate-100"><X size={19} /></button></div><div className="grid gap-4 p-5 sm:grid-cols-2">
-      <div className="sm:col-span-2">
-        <label className="mb-1.5 block text-xs font-medium text-slate-600">
-          {copy.selectVilla} <span className="text-brand-500">*</span>
-        </label>
-        <WarrantyProjectSelect
-          projects={projects}
-          value={createForm.project_id}
-          onChange={projectId => chooseProject(projectId)}
-          locale={locale}
-          placeholder={copy.noVilla}
-          required
-        />
+    {createOpen ? (
+      <div
+        className="warranty-gcal-backdrop"
+        onMouseDown={event => {
+          if (event.target === event.currentTarget && !saving) setCreateOpen(false);
+        }}
+      >
+        <div
+          className="warranty-gcal-modal"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="new-warranty-title"
+          tabIndex={-1}
+        >
+          <header className="warranty-gcal-topbar">
+            <div className="warranty-gcal-drag-handle" aria-hidden="true" title="CaboSystems">
+              <GripHorizontal size={18} />
+            </div>
+            <button
+              type="button"
+              disabled={saving}
+              onClick={() => setCreateOpen(false)}
+              aria-label={copy.cancel}
+              className="warranty-gcal-close-btn"
+            >
+              <X size={18} />
+            </button>
+          </header>
+
+          <form onSubmit={submitCreate} className="warranty-gcal-form">
+            {/* Header: Title / Encabezado & Equipment Input */}
+            <div className="warranty-gcal-header">
+              <div className="flex items-center gap-2 mb-2">
+                <h3 id="new-warranty-title" className="text-base font-semibold text-slate-800">
+                  {copy.newCase}
+                </h3>
+              </div>
+              <input
+                ref={equipmentInputRef}
+                required
+                maxLength={160}
+                className="warranty-gcal-title-input"
+                placeholder={copy.equipment + ' (ej. Bocina Sonos, Rack TV, Pantalla)...'}
+                value={createForm.equipment}
+                disabled={saving}
+                onChange={event => setCreateForm(current => ({ ...current, equipment: event.target.value }))}
+              />
+            </div>
+
+            {/* Scrollable Body */}
+            <div className="warranty-gcal-body">
+              {/* Row 1: Villa & Area */}
+              <div className="warranty-gcal-row is-centered">
+                <MapPin className="warranty-gcal-row-icon" size={20} aria-hidden="true" />
+                <div className="warranty-gcal-row-content">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 w-full">
+                    <WarrantyProjectSelect
+                      projects={projects}
+                      value={createForm.project_id}
+                      onChange={projectId => chooseProject(projectId)}
+                      locale={locale}
+                      placeholder={`${copy.noVilla} *`}
+                      required
+                      className="w-full"
+                    />
+                    <input
+                      required
+                      value={createForm.location}
+                      onChange={event => setCreateForm(current => ({ ...current, location: event.target.value }))}
+                      placeholder={`${copy.villaArea} * (${copy.villaAreaPlaceholder})`}
+                      className="warranty-gcal-input"
+                      aria-label={`${copy.villaArea} *`}
+                    />
+                  </div>
+                </div>
+              </div>
+
+              {/* Row 2: Fecha de inicio */}
+              <div className="warranty-gcal-row is-centered">
+                <CalendarDays className="warranty-gcal-row-icon" size={20} aria-hidden="true" />
+                <div className="warranty-gcal-row-content">
+                  <WarrantyDatePicker
+                    value={createForm.warranty_until}
+                    onChange={val => setCreateForm(current => ({ ...current, warranty_until: val }))}
+                    locale={locale}
+                    todayKey={todayKey}
+                    placeholder={`${copy.deadline} (${copy.optional})`}
+                    className="w-full"
+                  />
+                </div>
+              </div>
+
+              {/* Row 3: Notificar a compras */}
+              <div className="warranty-gcal-row is-centered">
+                <Bell className="warranty-gcal-row-icon" size={20} aria-hidden="true" />
+                <div className="warranty-gcal-row-content">
+                  <label className="warranty-gcal-checkbox-label">
+                    <input
+                      type="checkbox"
+                      checked={createForm.area === 'operations'}
+                      onChange={event => setCreateForm(current => ({ ...current, area: event.target.checked ? 'operations' : 'supplier' }))}
+                      className="sr-only"
+                    />
+                    <span
+                      className={`warranty-gcal-checkbox-box ${createForm.area === 'operations' ? 'is-checked' : ''}`}
+                      aria-hidden="true"
+                    >
+                      {createForm.area === 'operations' && <Check size={12} strokeWidth={3} className="text-white" />}
+                    </span>
+                    <span className="warranty-gcal-checkbox-text">{copy.notifyPurchasing}</span>
+                  </label>
+                </div>
+              </div>
+
+              {/* Row 4: Falla reportada / Descripción */}
+              <div className={`warranty-gcal-row ${!showIssue && !createForm.issue ? 'is-centered' : 'is-top'}`}>
+                <AlignLeft className="warranty-gcal-row-icon" size={20} aria-hidden="true" />
+                <div className="warranty-gcal-row-content">
+                  {!showIssue && !createForm.issue ? (
+                    <button
+                      type="button"
+                      className="warranty-gcal-add-btn"
+                      onClick={() => {
+                        setShowIssue(true);
+                        setTimeout(() => issueRef.current?.focus(), 60);
+                      }}
+                    >
+                      {language === 'en' ? 'Add reported issue description...' : 'Agregar descripción de la falla...'}
+                    </button>
+                  ) : (
+                    <textarea
+                      ref={issueRef}
+                      required
+                      rows={3}
+                      maxLength={5000}
+                      value={createForm.issue}
+                      onChange={event => setCreateForm(current => ({ ...current, issue: event.target.value }))}
+                      placeholder={`${copy.issue} * (${copy.issuePlaceholder})`}
+                      className="warranty-gcal-textarea"
+                    />
+                  )}
+                </div>
+              </div>
+
+              {/* Row 5: Serie y MAC Address (Opcional - Misma fila) */}
+              <div className="warranty-gcal-row is-centered">
+                <Cpu className="warranty-gcal-row-icon" size={20} aria-hidden="true" />
+                <div className="warranty-gcal-row-content">
+                  {!showIdentifiers && !createForm.serial_number && !createForm.mac_address ? (
+                    <button
+                      type="button"
+                      className="warranty-gcal-add-btn"
+                      onClick={() => {
+                        setShowIdentifiers(true);
+                        setTimeout(() => serialRef.current?.focus(), 60);
+                      }}
+                    >
+                      {language === 'en' ? 'Add serial number and MAC address (optional)...' : 'Agregar número de serie o MAC address (opcional)...'}
+                    </button>
+                  ) : (
+                    <div className="grid grid-cols-2 gap-2.5 w-full items-start">
+                      <textarea
+                        ref={serialRef}
+                        rows={2}
+                        value={createForm.serial_number}
+                        onChange={event => setCreateForm(current => ({ ...current, serial_number: event.target.value }))}
+                        placeholder={`${copy.serial} (${copy.optional})`}
+                        className="warranty-gcal-serial-textarea"
+                        aria-label={copy.serial}
+                      />
+                      <input
+                        value={createForm.mac_address}
+                        onChange={event => setCreateForm(current => ({ ...current, mac_address: event.target.value }))}
+                        placeholder={`${copy.macAddress} (${copy.optional})`}
+                        autoCapitalize="characters"
+                        spellCheck={false}
+                        className="warranty-gcal-input"
+                        style={{ height: '50px' }}
+                        aria-label={copy.macAddress}
+                      />
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              {/* Error display */}
+              {formError ? (
+                <div role="alert" className="rounded-lg bg-orange-50 border border-orange-200 px-3.5 py-2 text-xs font-medium text-orange-700">
+                  {formError}
+                </div>
+              ) : null}
+            </div>
+
+            {/* Footer: Cancelar y Crear caso */}
+            <footer className="warranty-gcal-footer">
+              <button
+                type="button"
+                disabled={saving}
+                onClick={() => setCreateOpen(false)}
+                className="warranty-gcal-btn-cancel"
+              >
+                {copy.cancel}
+              </button>
+              <button
+                disabled={saving}
+                className="warranty-gcal-btn-primary"
+              >
+                {saving ? copy.creating : copy.create}
+              </button>
+            </footer>
+          </form>
+        </div>
       </div>
-      <div>
-        <label className="mb-1.5 block text-xs font-medium text-slate-600">
-          {copy.villaArea} <span className="text-brand-500">*</span>
-        </label>
-        <input required value={createForm.location} onChange={event => setCreateForm(current => ({ ...current, location: event.target.value }))} placeholder={copy.villaAreaPlaceholder} className="h-11 w-full rounded-lg border border-slate-200 px-3 text-sm outline-none placeholder:text-slate-400 focus:border-brand-500" />
-      </div>
-      <div>
-        <label className="mb-1.5 block text-xs font-medium text-slate-600">
-          {copy.equipment} <span className="text-brand-500">*</span>
-        </label>
-        <input required value={createForm.equipment} onChange={event => setCreateForm(current => ({ ...current, equipment: event.target.value }))} className="h-11 w-full rounded-lg border border-slate-200 px-3 text-sm outline-none focus:border-brand-500" />
-      </div>
-      <div>
-        <label className="mb-1.5 block text-xs font-medium text-slate-600">
-          {copy.serial} <span className="font-normal text-slate-400">({copy.optional})</span>
-        </label>
-        <input value={createForm.serial_number} onChange={event => setCreateForm(current => ({ ...current, serial_number: event.target.value }))} className="h-11 w-full rounded-lg border border-slate-200 px-3 text-sm outline-none focus:border-brand-500" />
-      </div>
-      <div>
-        <label className="mb-1.5 block text-xs font-medium text-slate-600">
-          {copy.macAddress} <span className="font-normal text-slate-400">({copy.optional})</span>
-        </label>
-        <input value={createForm.mac_address} onChange={event => setCreateForm(current => ({ ...current, mac_address: event.target.value }))} placeholder="AA:BB:CC:DD:EE:FF" autoCapitalize="characters" spellCheck={false} className="h-11 w-full rounded-lg border border-slate-200 px-3 font-mono text-sm uppercase outline-none placeholder:font-sans placeholder:text-slate-400 focus:border-brand-500" />
-      </div>
-      <div>
-        <label className="mb-1.5 block text-xs font-medium text-slate-600">
-          {copy.managementRoute}
-        </label>
-        <ManagementRouteListbox value={createForm.area} onChange={area => setCreateForm(current => ({ ...current, area }))} copy={copy} />
-      </div>
-      <StartDateField value={createForm.warranty_until} onChange={val => setCreateForm(current => ({ ...current, warranty_until: val }))} locale={locale} todayKey={todayKey} copy={copy} />
-      <div className="sm:col-span-2">
-        <label className="mb-1.5 block text-xs font-medium text-slate-600">
-          {copy.issue} <span className="text-brand-500">*</span>
-        </label>
-        <textarea required rows={4} value={createForm.issue} onChange={event => setCreateForm(current => ({ ...current, issue: event.target.value }))} placeholder={copy.issuePlaceholder} className="w-full resize-none rounded-lg border border-slate-200 px-3 py-2.5 text-sm leading-5 outline-none placeholder:text-slate-400 focus:border-brand-500" />
-      </div>
-      {formError ? <p role="alert" className="text-xs text-orange-700 sm:col-span-2">{formError}</p> : null}
-    </div><div className="sticky bottom-0 flex justify-end gap-2 border-t border-slate-200 bg-white px-5 py-4"><button type="button" disabled={saving} onClick={() => setCreateOpen(false)} className="h-10 rounded-lg border border-slate-200 px-4 text-sm font-semibold text-slate-600 hover:bg-slate-50">{copy.cancel}</button><button disabled={saving} className="inline-flex h-10 items-center gap-2 rounded-lg bg-brand-500 px-4 text-sm font-semibold text-white hover:bg-brand-600 disabled:opacity-50"><CheckCircle2 size={16} />{saving ? copy.creating : copy.create}</button></div></form></div> : null}
+    ) : null}
   </section>;
 }

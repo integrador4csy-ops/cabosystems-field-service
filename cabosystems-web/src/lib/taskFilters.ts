@@ -3,7 +3,7 @@ import type { Proyecto, Tarea } from '../types/projects';
 export function sortWorkspaceTasks(tasks: Tarea[], direction: 'asc' | 'desc', locale: string) {
   const collator = new Intl.Collator(locale, { numeric: true, sensitivity: 'base' });
   const titleDirection = direction === 'desc' ? -1 : 1;
-  return [...tasks].sort((a, b) =>
+  return tasks.toSorted((a, b) =>
     taskPriorityRank(a) - taskPriorityRank(b)
     || collator.compare(a.titulo, b.titulo) * titleDirection
     || collator.compare(a.id || '', b.id || '')
@@ -30,7 +30,7 @@ export function taskVillaScope(projects: Proyecto[], matches: Tarea[], query: st
   if (!query.trim()) return preferred ?? projects[0];
   const location = taskSearchLocation(projects, matches, query);
   if (location.projectId !== 'all') return projects.find(project => project.id === location.projectId);
-  const matchingIds = new Set(matches.map(task => task.proyecto_id));
+  const matchingIds = new Set(matches.map(task => task.proyecto_id).filter((id): id is string => Boolean(id)));
   const candidates = projects.filter(project => matchingIds.has(project.id) && (location.development === 'all' || project.desarrollo === location.development));
   if (candidates.length) return candidates.find(project => project.id === preferredId) ?? candidates[0];
   return projects.find(project => project.desarrollo === location.development) ?? preferred ?? projects[0];
@@ -46,7 +46,7 @@ export function taskSearchLocation(projects: Proyecto[], tasks: Tarea[], query: 
   const namedVillas = projects.filter(project => project.villa.toLocaleLowerCase().includes(text));
   if (namedVillas.length === 1) return { development: namedVillas[0].desarrollo, projectId: namedVillas[0].id };
   if (namedDevelopments.length || namedVillas.length) return all;
-  const matchingIds = new Set(tasks.map(task => task.proyecto_id));
+  const matchingIds = new Set(tasks.map(task => task.proyecto_id).filter((id): id is string => Boolean(id)));
   const matchingProjects = projects.filter(project => matchingIds.has(project.id));
   if (matchingProjects.length === 1) return { development: matchingProjects[0].desarrollo, projectId: matchingProjects[0].id };
   const matchingDevelopments = [...new Set(matchingProjects.map(project => project.desarrollo))];
@@ -69,7 +69,7 @@ export function filterWorkspaceTasks(tasks: Tarea[], projects: Proyecto[], filte
   const query = filters.query.trim().toLocaleLowerCase();
   const globalSearch = Boolean(query && filters.searchAllProjects);
   return tasks.filter((task) => {
-    const project = projectMap.get(task.proyecto_id);
+    const project = task.proyecto_id ? projectMap.get(task.proyecto_id) : undefined;
     if (!globalSearch && filters.development !== 'all' && project?.desarrollo !== filters.development) return false;
     if (!globalSearch && filters.project !== 'all' && task.proyecto_id !== filters.project) return false;
     if (filters.assignee === 'unassigned' && task.asignado_a) return false;

@@ -15,6 +15,7 @@ import {
   RefreshControl,
   useWindowDimensions,
   Platform,
+  KeyboardAvoidingView,
 } from 'react-native';
 import * as FileSystem from 'expo-file-system/legacy';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -37,15 +38,13 @@ import {
   User,
   Users,
   Briefcase,
-  ChevronDown,
-  Check,
   Camera,
-  Send,
 } from 'lucide-react-native';
 import { Colors, Spacing, BorderRadius, Shadow, Animation } from '@/constants/Theme';
 import { afterTabPaint } from '@/lib/tabPreparation';
 import { useAuth } from '@/lib/auth';
 import { HeaderCaboSystems, useHeaderHeight } from '@/components/HeaderCaboSystems';
+import { TaskFilterSelect } from '@/components/TaskFilterSelect';
 import { supabase } from '@/lib/supabase';
 import { pickImageSafe } from '@/lib/mediaPicker';
 import { uploadAvatarImage } from '@/lib/avatarUpload';
@@ -173,16 +172,19 @@ export default function UsersScreen() {
   // Formulario Invitar
   const [inviteEmail, setInviteEmail] = useState('');
   const [inviteRole, setInviteRole] = useState('aux_instalacion');
-  const [inviteRoleDropdownOpen, setInviteRoleDropdownOpen] = useState(false);
   const [sendingInvite, setSendingInvite] = useState(false);
 
   // Formulario Editar Colaborador
   const [editNombre, setEditNombre] = useState('');
   const [editRol, setEditRol] = useState('');
-  const [editRoleDropdownOpen, setEditRoleDropdownOpen] = useState(false);
   const [editAvatarUrl, setEditAvatarUrl] = useState<string | null>(null);
   const [uploadingEditAvatar, setUploadingEditAvatar] = useState(false);
   const [savingEdit, setSavingEdit] = useState(false);
+
+  const roleOptions = useMemo(
+    () => AVAILABLE_ROLES.map((r) => ({ value: r.id, label: tr(r.label) })),
+    [tr]
+  );
 
   // Modal de Confirmación Corporativo
   const [confirmModal, setConfirmModal] = useState<{
@@ -309,7 +311,6 @@ export default function UsersScreen() {
       const inviteLink = `cabosystemsmobile://register?token=${token}&email=${encodeURIComponent(cleanEmail)}`;
 
       setInviteEmail('');
-      setInviteRoleDropdownOpen(false);
       setInviteModalVisible(false);
       await fetchData();
       setSelectedTab('invitaciones');
@@ -343,7 +344,6 @@ export default function UsersScreen() {
     setEditNombre(user.nombre);
     setEditRol(user.rol);
     setEditAvatarUrl(user.avatar_url || null);
-    setEditRoleDropdownOpen(false);
     setEditModalVisible(true);
   };
 
@@ -727,289 +727,261 @@ export default function UsersScreen() {
 )}
       />
 
-      {/* Modal: Invitar Nuevo Colaborador */}
+      {/* Modal: Invitar Nuevo Colaborador (Google Style) */}
       <Modal
         visible={inviteModalVisible}
         transparent
-        animationType="fade"
+        animationType="slide"
         onRequestClose={() => {
-          if (!sendingInvite) {
-            setInviteModalVisible(false);
-            setInviteRoleDropdownOpen(false);
-          }
+          if (!sendingInvite) setInviteModalVisible(false);
         }}
       >
-        <View style={styles.modalOverlay}>
-          <View style={styles.modalCard}>
-            <View style={styles.modalHeader}>
-              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
-                <View style={styles.formIconCircle}>
-                  <UserPlus size={20} color={Colors.primary} strokeWidth={2.4} />
-                </View>
-                <View>
-                  <Text style={styles.modalTitle}>{tr("Invitar Colaborador")}</Text>
-                  <Text style={styles.modalSubtitle}>{tr("Enlace con token de acceso seguro")}</Text>
-                </View>
-              </View>
+        <KeyboardAvoidingView
+          style={styles.gcalOverlay}
+          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        >
+          <Pressable
+            style={StyleSheet.absoluteFill}
+            onPress={() => {
+              if (!sendingInvite) setInviteModalVisible(false);
+            }}
+          />
+          <View style={styles.gcalSheet}>
+            <View style={styles.gcalTopBar}>
+              <View style={styles.gcalHandle} />
               <Pressable
-                onPress={() => {
-                  setInviteModalVisible(false);
-                  setInviteRoleDropdownOpen(false);
-                }}
+                onPress={() => setInviteModalVisible(false)}
                 disabled={sendingInvite}
                 hitSlop={8}
-                style={styles.modalCloseBtn}
+                style={({ pressed }) => [styles.gcalCloseBtn, pressed && { backgroundColor: '#E2E8F0' }]}
               >
-                <X size={18} color={Colors.textSecondary} />
+                <X size={18} color="#475569" />
               </Pressable>
             </View>
 
-            <ScrollView showsVerticalScrollIndicator={false} style={{ maxHeight: 420 }}>
-              <Text style={styles.fieldLabel}>{tr("CORREO ELECTRÓNICO")}</Text>
-              <View style={styles.modalInputWrapper}>
-                <Mail size={16} color={Colors.textMuted} style={{ marginRight: 8 }} />
-                <TextInput
-                  style={styles.modalInput}
-                  placeholder="name@cabosystems.com"
-                  placeholderTextColor={Colors.textMuted}
-                  value={inviteEmail}
-                  onChangeText={setInviteEmail}
-                  keyboardType="email-address"
-                  autoCapitalize="none"
-                  editable={!sendingInvite}
-                />
+            <View style={styles.gcalTitleHeader}>
+              <Text style={styles.gcalTitle}>{tr('Invitar Colaborador')}</Text>
+              <Text style={styles.gcalSubtitle}>{tr('Enlace con token de acceso seguro')}</Text>
+            </View>
+
+            <ScrollView
+              showsVerticalScrollIndicator={false}
+              keyboardShouldPersistTaps="handled"
+              style={styles.gcalBody}
+              contentContainerStyle={styles.gcalBodyContent}
+            >
+              <View style={styles.gcalRow}>
+                <View style={styles.gcalRowIcon}>
+                  <Mail size={18} color="#64748B" />
+                </View>
+                <View style={styles.gcalRowContent}>
+                  <Text style={styles.gcalRowLabel}>{tr('Correo electrónico')}</Text>
+                  <TextInput
+                    style={styles.gcalInput}
+                    placeholder="name@cabosystems.com"
+                    placeholderTextColor="#94A3B8"
+                    value={inviteEmail}
+                    onChangeText={setInviteEmail}
+                    keyboardType="email-address"
+                    autoCapitalize="none"
+                    editable={!sendingInvite}
+                  />
+                </View>
               </View>
 
-              <Text style={[styles.fieldLabel, { marginTop: Spacing.md }]}>{tr("ROL ASIGNADO")}</Text>
-              <Pressable
-                style={styles.dropdownTrigger}
-                onPress={() => setInviteRoleDropdownOpen(!inviteRoleDropdownOpen)}
-                disabled={sendingInvite}
-              >
-                <View style={styles.dropdownTriggerLeft}>
-                  <Briefcase size={16} color={Colors.primary} />
-                  <Text style={styles.dropdownTriggerText}>
-                    {tr(AVAILABLE_ROLES.find((r) => r.id === inviteRole)?.label || 'Seleccionar Rol')}
-                  </Text>
-                </View>
-                <ChevronDown
-                  size={18}
-                  color={Colors.textSecondary}
-                  style={inviteRoleDropdownOpen && { transform: [{ rotate: '180deg' }] }}
-                />
-              </Pressable>
+              <View style={styles.gcalDivider} />
 
-              {inviteRoleDropdownOpen && (
-                <View style={styles.dropdownMenu}>
-                  <ScrollView style={{ maxHeight: 180 }} nestedScrollEnabled showsVerticalScrollIndicator>
-                    {AVAILABLE_ROLES.map((r) => {
-                      const isSelected = inviteRole === r.id;
-                      return (
-                        <Pressable
-                          key={r.id}
-                          style={[
-                            styles.dropdownItem,
-                            isSelected && styles.dropdownItemSelected,
-                          ]}
-                          onPress={() => {
-                            setInviteRole(r.id);
-                            setInviteRoleDropdownOpen(false);
-                          }}
-                        >
-                          <Text
-                            style={[
-                              styles.dropdownItemText,
-                              isSelected && styles.dropdownItemTextSelected,
-                            ]}
-                          >
-                            {tr(r.label)}
-                          </Text>
-                          {isSelected && <Check size={16} color={Colors.primary} strokeWidth={2.5} />}
-                        </Pressable>
-                      );
-                    })}
-                  </ScrollView>
+              <View style={styles.gcalRow}>
+                <View style={styles.gcalRowIcon}>
+                  <Briefcase size={18} color="#64748B" />
                 </View>
-              )}
+                <View style={styles.gcalRowContent}>
+                  <Text style={styles.gcalRowLabel}>{tr('Rol asignado')}</Text>
+                  <TaskFilterSelect
+                    label={tr('Rol asignado')}
+                    value={inviteRole}
+                    options={roleOptions}
+                    onChange={setInviteRole}
+                    searchable
+                    searchPlaceholder={tr('Buscar rol...')}
+                  />
+                </View>
+              </View>
+            </ScrollView>
 
+            <View style={[styles.gcalFooter, { paddingBottom: Math.max(insets.bottom, 14) }]}>
               <Pressable
-                style={[
-                  styles.modalSubmitBtn,
-                  { marginTop: Spacing.xl },
+                style={({ pressed }) => [
+                  styles.gcalPrimaryBtn,
+                  styles.gcalPrimaryBtnFull,
                   sendingInvite && { opacity: 0.7 },
+                  pressed && { opacity: 0.9 },
                 ]}
                 onPress={handleSendInvite}
                 disabled={sendingInvite}
               >
                 {sendingInvite ? (
-                  <ActivityIndicator size="small" color="#ffffff" />
+                  <ActivityIndicator size="small" color="#FFFFFF" />
                 ) : (
-                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-                    <Send size={15} color="#FFFFFF" strokeWidth={2.2} />
-                    <Text style={styles.modalSubmitBtnText}>{tr("Generar y Enviar Invitación")}</Text>
-                  </View>
+                  <Text style={styles.gcalPrimaryText}>{tr('Generar y Enviar Invitación')}</Text>
                 )}
               </Pressable>
-            </ScrollView>
+            </View>
           </View>
-        </View>
+        </KeyboardAvoidingView>
       </Modal>
 
-      {/* Modal: Editar Colaborador (Incluye cambio de foto de perfil) */}
+      {/* Modal: Editar Colaborador (Google Style) */}
       <Modal
         visible={editModalVisible}
         transparent
-        animationType="fade"
+        animationType="slide"
         onRequestClose={() => {
-          if (!savingEdit && !uploadingEditAvatar) {
-            setEditModalVisible(false);
-            setEditRoleDropdownOpen(false);
-          }
+          if (!savingEdit && !uploadingEditAvatar) setEditModalVisible(false);
         }}
       >
-        <View style={styles.modalOverlay}>
-          <View style={styles.modalCard}>
-            <View style={styles.modalHeader}>
-              <Text style={styles.modalTitle}>{tr("Editar Colaborador")}</Text>
+        <KeyboardAvoidingView
+          style={styles.gcalOverlay}
+          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        >
+          <Pressable
+            style={StyleSheet.absoluteFill}
+            onPress={() => {
+              if (!savingEdit && !uploadingEditAvatar) setEditModalVisible(false);
+            }}
+          />
+          <View style={styles.gcalSheet}>
+            <View style={styles.gcalTopBar}>
+              <View style={styles.gcalHandle} />
               <Pressable
-                onPress={() => {
-                  setEditModalVisible(false);
-                  setEditRoleDropdownOpen(false);
-                }}
+                onPress={() => setEditModalVisible(false)}
                 disabled={savingEdit || uploadingEditAvatar}
                 hitSlop={8}
+                style={({ pressed }) => [styles.gcalCloseBtn, pressed && { backgroundColor: '#E2E8F0' }]}
               >
-                <X size={20} color={Colors.textMuted} />
+                <X size={18} color="#475569" />
               </Pressable>
             </View>
 
-            {/* Avatar interactivo para cambiar foto de perfil */}
-            <View style={styles.modalAvatarSection}>
-              <Pressable
-                style={styles.modalAvatarContainer}
-                onPress={handleEditCollaboratorAvatar}
-                disabled={uploadingEditAvatar || savingEdit}
-              >
-                {editAvatarUrl ? (
-                  <Image
-                    source={{ uri: editAvatarUrl }}
-                    style={styles.modalAvatarImage}
-                    contentFit="cover"
+            <View style={styles.gcalTitleHeader}>
+              <Text style={styles.gcalTitle}>{tr('Editar Colaborador')}</Text>
+            </View>
+
+            <ScrollView
+              showsVerticalScrollIndicator={false}
+              keyboardShouldPersistTaps="handled"
+              style={styles.gcalBody}
+              contentContainerStyle={styles.gcalBodyContent}
+            >
+              <View style={styles.modalAvatarSection}>
+                <Pressable
+                  style={styles.modalAvatarContainer}
+                  onPress={handleEditCollaboratorAvatar}
+                  disabled={uploadingEditAvatar || savingEdit}
+                >
+                  {editAvatarUrl ? (
+                    <Image
+                      source={{ uri: editAvatarUrl }}
+                      style={styles.modalAvatarImage}
+                      contentFit="cover"
+                    />
+                  ) : (
+                    <View style={styles.modalAvatarFallback}>
+                      <Text style={styles.modalAvatarFallbackText}>{editInitials}</Text>
+                    </View>
+                  )}
+
+                  {uploadingEditAvatar ? (
+                    <View style={styles.modalAvatarLoading}>
+                      <ActivityIndicator size="small" color="#FFFFFF" />
+                    </View>
+                  ) : (
+                    <View style={styles.modalAvatarBadge}>
+                      <Camera size={14} color="#FFFFFF" strokeWidth={2.4} />
+                    </View>
+                  )}
+                </Pressable>
+
+                <Pressable
+                  onPress={handleEditCollaboratorAvatar}
+                  disabled={uploadingEditAvatar || savingEdit}
+                  style={styles.changePhotoBtn}
+                >
+                  <Camera size={13} color="#475569" strokeWidth={2.2} />
+                  <Text style={styles.changePhotoText}>
+                    {uploadingEditAvatar ? tr('Subiendo foto...') : tr('Cambiar foto de perfil')}
+                  </Text>
+                </Pressable>
+              </View>
+
+              <View style={styles.gcalDividerFull} />
+
+              <View style={styles.gcalRow}>
+                <View style={styles.gcalRowIcon}>
+                  <User size={18} color="#64748B" />
+                </View>
+                <View style={styles.gcalRowContent}>
+                  <Text style={styles.gcalRowLabel}>{tr('Nombre completo')}</Text>
+                  <TextInput
+                    style={styles.gcalInput}
+                    value={editNombre}
+                    onChangeText={setEditNombre}
+                    placeholder={tr('Nombre del colaborador')}
+                    placeholderTextColor="#94A3B8"
+                    editable={!savingEdit}
                   />
-                ) : (
-                  <View style={styles.modalAvatarFallback}>
-                    <Text style={styles.modalAvatarFallbackText}>{editInitials}</Text>
-                  </View>
-                )}
+                </View>
+              </View>
 
-                {uploadingEditAvatar ? (
-                  <View style={styles.modalAvatarLoading}>
-                    <ActivityIndicator size="small" color="#FFFFFF" />
-                  </View>
-                ) : (
-                  <View style={styles.modalAvatarBadge}>
-                    <Camera size={14} color="#FFFFFF" strokeWidth={2.4} />
-                  </View>
-                )}
-              </Pressable>
+              <View style={styles.gcalDivider} />
 
+              <View style={styles.gcalRow}>
+                <View style={styles.gcalRowIcon}>
+                  <Briefcase size={18} color="#64748B" />
+                </View>
+                <View style={styles.gcalRowContent}>
+                  <Text style={styles.gcalRowLabel}>{tr('Rol asignado')}</Text>
+                  <TaskFilterSelect
+                    label={tr('Rol asignado')}
+                    value={editRol}
+                    options={roleOptions}
+                    onChange={setEditRol}
+                    searchable
+                    searchPlaceholder={tr('Buscar rol...')}
+                  />
+                </View>
+              </View>
+            </ScrollView>
+
+            <View style={styles.gcalFooter}>
               <Pressable
-                onPress={handleEditCollaboratorAvatar}
-                disabled={uploadingEditAvatar || savingEdit}
-                style={styles.changePhotoBtn}
+                onPress={() => setEditModalVisible(false)}
+                disabled={savingEdit || uploadingEditAvatar}
+                style={({ pressed }) => [styles.gcalCancelBtn, pressed && { backgroundColor: '#F1F5F9' }]}
               >
-                <Camera size={13} color={Colors.primary} strokeWidth={2.2} />
-                <Text style={styles.changePhotoText}>
-                  {uploadingEditAvatar ? tr('Subiendo foto...') : tr('Cambiar foto de perfil')}
-                </Text>
+                <Text style={styles.gcalCancelText}>{tr('Cancelar')}</Text>
+              </Pressable>
+              <Pressable
+                style={({ pressed }) => [
+                  styles.gcalPrimaryBtn,
+                  savingEdit && { opacity: 0.7 },
+                  pressed && { opacity: 0.9 },
+                ]}
+                onPress={handleSaveEdit}
+                disabled={savingEdit}
+              >
+                {savingEdit ? (
+                  <ActivityIndicator size="small" color="#FFFFFF" />
+                ) : (
+                  <Text style={styles.gcalPrimaryText}>{tr('Guardar Cambios')}</Text>
+                )}
               </Pressable>
             </View>
-
-            <Text style={styles.fieldLabel}>{tr("NOMBRE COMPLETO")}</Text>
-            <View style={styles.modalInputWrapper}>
-              <User size={16} color={Colors.textMuted} style={{ marginRight: 8 }} />
-              <TextInput
-                style={styles.modalInput}
-                value={editNombre}
-                onChangeText={setEditNombre}
-                placeholder={tr("Nombre del colaborador")}
-                placeholderTextColor={Colors.textMuted}
-                editable={!savingEdit}
-              />
-            </View>
-
-            <Text style={[styles.fieldLabel, { marginTop: 14 }]}>{tr("ROL ASIGNADO")}</Text>
-            <Pressable
-              style={styles.dropdownTrigger}
-              onPress={() => setEditRoleDropdownOpen(!editRoleDropdownOpen)}
-              disabled={savingEdit}
-            >
-              <View style={styles.dropdownTriggerLeft}>
-                <Briefcase size={16} color={Colors.primary} />
-                <Text style={styles.dropdownTriggerText}>
-                  {tr(AVAILABLE_ROLES.find((r) => r.id === editRol)?.label || 'Seleccionar Rol')}
-                </Text>
-              </View>
-              <ChevronDown
-                size={18}
-                color={Colors.textSecondary}
-                style={editRoleDropdownOpen && { transform: [{ rotate: '180deg' }] }}
-              />
-            </Pressable>
-
-            {editRoleDropdownOpen && (
-              <View style={styles.dropdownMenu}>
-                <ScrollView style={{ maxHeight: 160 }} nestedScrollEnabled showsVerticalScrollIndicator>
-                  {AVAILABLE_ROLES.map((r) => {
-                    const isSelected = editRol === r.id;
-                    return (
-                      <Pressable
-                        key={r.id}
-                        style={[
-                          styles.dropdownItem,
-                          isSelected && styles.dropdownItemSelected,
-                        ]}
-                        onPress={() => {
-                          setEditRol(r.id);
-                          setEditRoleDropdownOpen(false);
-                        }}
-                      >
-                        <Text
-                          style={[
-                            styles.dropdownItemText,
-                            isSelected && styles.dropdownItemTextSelected,
-                          ]}
-                        >
-                          {tr(r.label)}
-                        </Text>
-                        {isSelected && <Check size={16} color={Colors.primary} strokeWidth={2.5} />}
-                      </Pressable>
-                    );
-                  })}
-                </ScrollView>
-              </View>
-            )}
-
-            <Pressable
-              style={[
-                styles.modalSubmitBtn,
-                { marginTop: Spacing.xl },
-                savingEdit && { opacity: 0.7 },
-              ]}
-              onPress={handleSaveEdit}
-              disabled={savingEdit}
-            >
-              {savingEdit ? (
-                <ActivityIndicator size="small" color="#ffffff" />
-              ) : (
-                <Text style={styles.modalSubmitBtnText}>{tr("Guardar Cambios")}</Text>
-              )}
-            </Pressable>
           </View>
-        </View>
+        </KeyboardAvoidingView>
       </Modal>
 
-      {/* Modal: Confirmación Corporativa */}
+      {/* Modal: Confirmación (Google Style) */}
       <Modal
         visible={confirmModal.visible}
         transparent
@@ -1019,7 +991,7 @@ export default function UsersScreen() {
         <View style={styles.confirmOverlay}>
           <View style={styles.confirmCard}>
             <View style={styles.confirmIconBadge}>
-              <AlertTriangle size={32} color={Colors.error} />
+              <AlertTriangle size={26} color={Colors.error} />
             </View>
 
             <Text style={styles.confirmTitle}>{confirmModal.title}</Text>
@@ -1027,15 +999,15 @@ export default function UsersScreen() {
 
             <View style={styles.confirmActionsRow}>
               <Pressable
-                style={[styles.confirmBtn, styles.confirmBtnCancel]}
+                style={({ pressed }) => [styles.gcalCancelBtn, pressed && { backgroundColor: '#F1F5F9' }]}
                 disabled={confirmLoading}
                 onPress={() => setConfirmModal((prev) => ({ ...prev, visible: false }))}
               >
-                <Text style={styles.confirmBtnCancelText}>{tr("Cancelar")}</Text>
+                <Text style={styles.gcalCancelText}>{tr('Cancelar')}</Text>
               </Pressable>
 
               <Pressable
-                style={[styles.confirmBtn, styles.confirmBtnAction, confirmLoading && { opacity: 0.7 }]}
+                style={[styles.confirmBtnAction, confirmLoading && { opacity: 0.7 }]}
                 disabled={confirmLoading}
                 onPress={async () => {
                   setConfirmLoading(true);
@@ -1048,7 +1020,7 @@ export default function UsersScreen() {
                 }}
               >
                 {confirmLoading ? (
-                  <ActivityIndicator size="small" color="#ffffff" />
+                  <ActivityIndicator size="small" color="#FFFFFF" />
                 ) : (
                   <Text style={styles.confirmBtnActionText}>{confirmModal.confirmText}</Text>
                 )}
@@ -1316,70 +1288,185 @@ const styles = StyleSheet.create({
     marginTop: 2,
     lineHeight: 16,
   },
-  modalOverlay: {
+  gcalOverlay: {
     flex: 1,
-    backgroundColor: 'rgba(16, 24, 40, 0.45)',
-    justifyContent: 'center',
-    padding: Spacing.lg,
+    backgroundColor: 'rgba(15, 23, 42, 0.42)',
+    justifyContent: 'flex-end',
   },
-  modalCard: {
-    backgroundColor: Colors.card,
-    borderRadius: BorderRadius['2xl'],
-    padding: Spacing.xl,
-    borderWidth: 1,
-    borderColor: Colors.border,
-    ...Shadow.lg,
+  gcalSheet: {
+    backgroundColor: '#FFFFFF',
+    borderTopLeftRadius: 24,
+    borderTopRightRadius: 24,
+    borderTopWidth: 1,
+    borderColor: '#E2E8F0',
+    maxHeight: '90%',
+    paddingBottom: Platform.OS === 'ios' ? 24 : 14,
   },
-  modalHeader: {
+  gcalTopBar: {
     flexDirection: 'row',
-    justifyContent: 'space-between',
     alignItems: 'center',
-    marginBottom: Spacing.md,
+    justifyContent: 'center',
+    paddingHorizontal: Spacing.lg,
+    paddingTop: 12,
+    paddingBottom: 6,
+    position: 'relative',
   },
-  modalTitle: {
+  gcalHandle: {
+    width: 36,
+    height: 4,
+    borderRadius: 2,
+    backgroundColor: '#CBD5E1',
+  },
+  gcalCloseBtn: {
+    position: 'absolute',
+    right: Spacing.lg,
+    top: 8,
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    backgroundColor: '#F1F5F9',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  gcalTitleHeader: {
+    paddingHorizontal: Spacing.lg,
+    paddingTop: 4,
+    paddingBottom: 12,
+    borderBottomWidth: 1,
+    borderBottomColor: '#F1F5F9',
+  },
+  gcalTitle: {
     fontFamily: 'Outfit_700Bold',
     fontSize: 18,
-    color: Colors.text,
+    color: '#0F172A',
   },
-  modalSubtitle: {
+  gcalSubtitle: {
     fontFamily: 'Outfit_400Regular',
-    fontSize: 12,
-    color: Colors.textSecondary,
+    fontSize: 12.5,
+    color: '#64748B',
     marginTop: 2,
   },
-  modalCloseBtn: {
-    padding: 6,
+  gcalBody: {
+    paddingHorizontal: Spacing.lg,
+  },
+  gcalBodyContent: {
+    paddingVertical: Spacing.sm,
+  },
+  gcalRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 14,
+    paddingVertical: 12,
+  },
+  gcalRowIcon: {
+    width: 22,
+    paddingTop: 4,
+    alignItems: 'center',
+  },
+  gcalRowContent: {
+    flex: 1,
+    minWidth: 0,
+    gap: 6,
+  },
+  gcalRowLabel: {
+    fontFamily: 'Outfit_600SemiBold',
+    fontSize: 12,
+    color: '#64748B',
+  },
+  gcalInput: {
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    borderRadius: 10,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    fontFamily: 'Outfit_500Medium',
+    fontSize: 14,
+    color: '#0F172A',
+    backgroundColor: '#FFFFFF',
+  },
+  gcalDivider: {
+    height: 1,
+    backgroundColor: '#F1F5F9',
+    marginLeft: 36,
+  },
+  gcalDividerFull: {
+    height: 1,
+    backgroundColor: '#F1F5F9',
+    marginVertical: 4,
+  },
+  gcalFooter: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'flex-end',
+    gap: 10,
+    paddingHorizontal: Spacing.lg,
+    paddingTop: 12,
+    borderTopWidth: 1,
+    borderTopColor: '#F1F5F9',
+  },
+  gcalCancelBtn: {
+    paddingHorizontal: 18,
+    height: 40,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: 999,
+  },
+  gcalCancelText: {
+    fontFamily: 'Outfit_600SemiBold',
+    fontSize: 14,
+    color: '#475569',
+  },
+  gcalPrimaryBtn: {
+    paddingHorizontal: 22,
+    height: 44,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: 999,
+    backgroundColor: Colors.primary,
+    shadowColor: Colors.primary,
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.25,
+    shadowRadius: 6,
+    elevation: 2,
+  },
+  gcalPrimaryBtnFull: {
+    width: '100%',
+  },
+  gcalPrimaryText: {
+    fontFamily: 'Outfit_700Bold',
+    fontSize: 13.5,
+    color: '#FFFFFF',
   },
   modalAvatarSection: {
     alignItems: 'center',
-    marginBottom: Spacing.md,
+    paddingVertical: 8,
   },
   modalAvatarContainer: {
     position: 'relative',
-    marginBottom: 6,
+    marginBottom: 8,
   },
   modalAvatarImage: {
-    width: 80,
-    height: 80,
-    borderRadius: 40,
-    borderWidth: 2,
-    borderColor: Colors.borderBrand,
-    backgroundColor: Colors.backgroundAlt,
+    width: 76,
+    height: 76,
+    borderRadius: 38,
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    backgroundColor: '#F8FAFC',
   },
   modalAvatarFallback: {
-    width: 80,
-    height: 80,
-    borderRadius: 40,
-    backgroundColor: Colors.primaryLight,
+    width: 76,
+    height: 76,
+    borderRadius: 38,
+    backgroundColor: '#FFF7ED',
     justifyContent: 'center',
     alignItems: 'center',
-    borderWidth: 2,
-    borderColor: Colors.borderBrand,
+    borderWidth: 1,
+    borderColor: '#FED7AA',
   },
   modalAvatarFallbackText: {
     fontFamily: 'Outfit_700Bold',
-    fontSize: 26,
-    color: Colors.primary,
+    fontSize: 24,
+    color: '#C2410C',
   },
   modalAvatarBadge: {
     position: 'absolute',
@@ -1393,7 +1480,6 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     borderWidth: 2,
     borderColor: '#FFFFFF',
-    ...Shadow.sm,
   },
   modalAvatarLoading: {
     position: 'absolute',
@@ -1401,8 +1487,8 @@ const styles = StyleSheet.create({
     left: 0,
     right: 0,
     bottom: 0,
-    borderRadius: 40,
-    backgroundColor: 'rgba(16, 24, 40, 0.55)',
+    borderRadius: 38,
+    backgroundColor: 'rgba(15, 23, 42, 0.5)',
     justifyContent: 'center',
     alignItems: 'center',
   },
@@ -1410,110 +1496,21 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
-    paddingVertical: 4,
-    paddingHorizontal: 10,
-    borderRadius: BorderRadius.full,
-    backgroundColor: Colors.primaryLight,
+    paddingVertical: 6,
+    paddingHorizontal: 12,
+    borderRadius: 999,
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    backgroundColor: '#F8FAFC',
   },
   changePhotoText: {
     fontFamily: 'Outfit_600SemiBold',
     fontSize: 12,
-    color: Colors.primaryDark,
-  },
-  fieldLabel: {
-    fontFamily: 'Outfit_700Bold',
-    fontSize: 10.5,
-    color: Colors.textSecondary,
-    letterSpacing: 0.8,
-    marginBottom: 6,
-  },
-  modalInputWrapper: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: '#F9FAFB',
-    borderRadius: 10,
-    borderWidth: 1,
-    borderColor: '#E4E7EC',
-    paddingHorizontal: 12,
-    height: 48,
-  },
-  modalInput: {
-    flex: 1,
-    fontFamily: 'Outfit_500Medium',
-    fontSize: 14,
-    color: Colors.text,
-    height: '100%',
-    paddingVertical: 0,
-  },
-  dropdownTrigger: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    backgroundColor: '#F9FAFB',
-    borderRadius: 10,
-    borderWidth: 1,
-    borderColor: '#E4E7EC',
-    paddingHorizontal: 14,
-    height: 48,
-  },
-  dropdownTriggerLeft: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-    flex: 1,
-  },
-  dropdownTriggerText: {
-    fontFamily: 'Outfit_500Medium',
-    fontSize: 13.5,
-    color: Colors.text,
-  },
-  dropdownMenu: {
-    backgroundColor: '#FFFFFF',
-    borderRadius: 10,
-    borderWidth: 1,
-    borderColor: '#E4E7EC',
-    marginTop: 4,
-    overflow: 'hidden',
-    ...Shadow.sm,
-  },
-  dropdownItem: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: 14,
-    paddingVertical: 11,
-    borderBottomWidth: 1,
-    borderBottomColor: '#F2F4F7',
-  },
-  dropdownItemSelected: {
-    backgroundColor: '#FFF7ED',
-  },
-  dropdownItemText: {
-    fontFamily: 'Outfit_400Regular',
-    fontSize: 13,
-    color: Colors.text,
-  },
-  dropdownItemTextSelected: {
-    fontFamily: 'Outfit_600SemiBold',
-    color: Colors.primary,
-  },
-  modalSubmitBtn: {
-    backgroundColor: Colors.primary,
-    borderRadius: BorderRadius.md,
-    paddingVertical: 13,
-    alignItems: 'center',
-    justifyContent: 'center',
-    ...Shadow.xs,
-  },
-  modalSubmitBtnText: {
-    fontFamily: 'Outfit_700Bold',
-    fontSize: 13,
-    color: '#FFFFFF',
-    letterSpacing: 0.3,
+    color: '#334155',
   },
   confirmOverlay: {
     flex: 1,
-    backgroundColor: 'rgba(16, 24, 40, 0.45)',
+    backgroundColor: 'rgba(15, 23, 42, 0.42)',
     justifyContent: 'center',
     alignItems: 'center',
     padding: Spacing.lg,
@@ -1521,18 +1518,18 @@ const styles = StyleSheet.create({
   confirmCard: {
     width: '100%',
     maxWidth: 380,
-    backgroundColor: Colors.card,
-    borderRadius: BorderRadius['2xl'],
+    backgroundColor: '#FFFFFF',
+    borderRadius: 24,
     borderWidth: 1,
-    borderColor: Colors.border,
+    borderColor: '#E2E8F0',
     padding: Spacing.xl,
     alignItems: 'center',
     ...Shadow.lg,
   },
   confirmIconBadge: {
-    width: 60,
-    height: 60,
-    borderRadius: 30,
+    width: 54,
+    height: 54,
+    borderRadius: 27,
     backgroundColor: Colors.errorLight,
     borderWidth: 1,
     borderColor: Colors.errorBorder,
@@ -1542,47 +1539,40 @@ const styles = StyleSheet.create({
   },
   confirmTitle: {
     fontFamily: 'Outfit_700Bold',
-    fontSize: 18,
-    color: Colors.text,
+    fontSize: 17,
+    color: '#0F172A',
     textAlign: 'center',
     marginBottom: Spacing.xs,
   },
   confirmMessage: {
     fontFamily: 'Outfit_400Regular',
-    fontSize: 13,
-    color: Colors.textSecondary,
+    fontSize: 13.5,
+    color: '#64748B',
     textAlign: 'center',
     lineHeight: 19,
-    marginBottom: Spacing.xl,
+    marginBottom: Spacing.lg,
   },
   confirmActionsRow: {
     flexDirection: 'row',
-    gap: Spacing.sm,
+    alignItems: 'center',
+    justifyContent: 'flex-end',
+    gap: 10,
     width: '100%',
+    paddingTop: 12,
+    borderTopWidth: 1,
+    borderTopColor: '#F1F5F9',
   },
-  confirmBtn: {
-    flex: 1,
-    paddingVertical: 12,
-    borderRadius: BorderRadius.md,
+  confirmBtnAction: {
+    paddingHorizontal: 20,
+    height: 40,
+    borderRadius: 999,
+    backgroundColor: Colors.error,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  confirmBtnCancel: {
-    backgroundColor: Colors.background,
-    borderWidth: 1,
-    borderColor: Colors.border,
-  },
-  confirmBtnCancelText: {
-    fontFamily: 'Outfit_600SemiBold',
-    fontSize: 13,
-    color: Colors.textSecondary,
-  },
-  confirmBtnAction: {
-    backgroundColor: Colors.error,
-  },
   confirmBtnActionText: {
-    fontFamily: 'Outfit_600SemiBold',
-    fontSize: 13,
+    fontFamily: 'Outfit_700Bold',
+    fontSize: 13.5,
     color: '#FFFFFF',
   },
 });

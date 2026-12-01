@@ -11,7 +11,7 @@ export const AgendaTaskCard = memo(function AgendaTaskCard({ task, today, copy: 
   const statusLabel = done ? c.completedTask : active ? c.en_proceso : c.pendingTask;
   const StatusIcon = done ? Check : active ? CircleDot : Circle;
   return <Pressable accessibilityRole="button" accessibilityLabel={`${task.titulo}, ${statusLabel}, ${task.proyectos?.villa || task.proyectos?.unidad || c.noProject}`} onPress={() => onOpen(task.id)} style={({ pressed }) => [styles.card, pressed && styles.pressed]}>
-    <View style={styles.meta}><Text style={styles.code}>WO-{task.id.slice(0, 6).toUpperCase()}</Text><View style={[styles.status, done && styles.done, active && styles.active]}><StatusIcon size={13} color={done ? P.white : P.ink} /><Text style={[styles.statusText, done && styles.doneText]}>{statusLabel}</Text></View></View>
+    <View style={styles.meta}><View style={[styles.status, done && styles.done, active && styles.active]}><StatusIcon size={13} color={done ? P.white : P.ink} /><Text style={[styles.statusText, done && styles.doneText]}>{statusLabel}</Text></View></View>
     <View style={styles.titleRow}><Text style={styles.title}>{task.titulo}</Text><ChevronRight size={18} color={P.slate} /></View>
     {task.descripcion ? <Text style={styles.description} numberOfLines={2}>{task.descripcion}</Text> : null}
     <View style={styles.footer}><MapPin size={14} color={P.slate} /><Text style={styles.project} numberOfLines={2}>{task.proyectos ? [task.proyectos.villa || task.proyectos.unidad, task.proyectos.desarrollo].filter(Boolean).join(' · ') : c.noProject}</Text></View>

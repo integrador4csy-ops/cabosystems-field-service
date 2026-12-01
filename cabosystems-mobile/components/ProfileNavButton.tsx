@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
-import { Pressable, StyleSheet, Image } from 'react-native';
+import { Pressable, StyleSheet } from 'react-native';
+import { Image } from 'expo-image';
 import { User } from 'lucide-react-native';
 import { useRouter } from 'expo-router';
 import { useAuth } from '@/lib/auth';
@@ -23,8 +24,9 @@ export const ProfileNavButton = React.memo(function ProfileNavButton() {
         <Image
           source={{ uri: avatar }}
           style={styles.photo}
-          resizeMode="cover"
-          fadeDuration={0}
+          contentFit="cover"
+          transition={0}
+          cachePolicy="memory-disk"
           onError={() => setFailedUrl(avatar)}
         />
       ) : (

@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Image as RNImage, Pressable, StyleSheet, Text, View } from 'react-native';
-import MapView, { Marker, PROVIDER_GOOGLE, type LatLng } from 'react-native-maps';
+import MapView, { Marker, Polyline, PROVIDER_GOOGLE, type LatLng } from 'react-native-maps';
 import { Battery, MapPinned, Navigation, X, Zap } from 'lucide-react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { BOTTOM_BAR_HEIGHT, BOTTOM_BAR_MIN_INSET } from '@/constants/NavigationLayout';
@@ -8,6 +8,18 @@ import { Colors } from '@/constants/Theme';
 import { useLanguage, useTranslation } from '@/lib/i18n';
 import type { FleetMapWorker } from '@/lib/fleetMap';
 import { detectPlace } from '@/lib/places';
+import {
+  estimateRemainingEtaSeconds,
+  fetchWorkerActiveDestinations,
+  formatEtaLabel,
+  haversineDistanceMeters,
+  locateOnPolyline,
+  predictRouteToDestination,
+  projectKinematicPosition,
+  shouldRecomputeRoute,
+  type PredictedRoute,
+  type WorkerDestination,
+} from '@/lib/trajectoryRouting';
 
 interface Props {
   workers: FleetMapWorker[];
@@ -81,9 +93,97 @@ export function LiveFleetMap({ workers, loading, error, onRefresh, overlayTop = 
   const [trackMarkerViews, setTrackMarkerViews] = useState(true);
   const [failedAvatars, setFailedAvatars] = useState<Record<string, boolean>>({});
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [destinations, setDestinations] = useState<Record<string, WorkerDestination>>({});
+  const [kinematicTick, setKinematicTick] = useState(0);
+  const routeCacheRef = useRef<Record<string, PredictedRoute>>({});
+  const [selectedPrediction, setSelectedPrediction] = useState<{
+    workerId: string;
+    destination: WorkerDestination;
+    route: PredictedRoute;
+    etaLabel: string;
+    distanceKm: string;
+  } | null>(null);
   const selected = useMemo(() => workers.find(worker => worker.profile.id === selectedId) || null, [selectedId, workers]);
   const online = workers.filter(worker => !worker.isOffline).length;
   const moving = workers.filter(worker => !worker.isOffline && (worker.location.velocidad || 0) > 5).length;
+
+  useEffect(() => {
+    let active = true;
+    const loadDestinations = () => {
+      void fetchWorkerActiveDestinations().then(next => {
+        if (active) setDestinations(next);
+      });
+    };
+    loadDestinations();
+    const timer = setInterval(loadDestinations, 45_000);
+    return () => {
+      active = false;
+      clearInterval(timer);
+    };
+  }, []);
+
+  useEffect(() => {
+    const hasMoving = workers.some(
+      w => !w.isOffline && (w.location.velocidad || 0) >= 8 && w.location.rumbo != null
+    );
+    if (!hasMoving) return;
+    const timer = setInterval(() => {
+      setKinematicTick(v => (v + 1) % 1000);
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [workers]);
+
+  useEffect(() => {
+    if (!selected) {
+      setSelectedPrediction(null);
+      return;
+    }
+    const dest = destinations[selected.profile.id];
+    if (!dest) {
+      setSelectedPrediction(null);
+      return;
+    }
+    const origin = { lat: selected.location.latitud, lng: selected.location.longitud };
+    const directDist = haversineDistanceMeters(origin, { lat: dest.lat, lng: dest.lng });
+    if (directDist <= 120) {
+      setSelectedPrediction(null);
+      return;
+    }
+
+    const updateEtaState = (route: PredictedRoute) => {
+      const loc = locateOnPolyline(origin, route.coordinates);
+      const remaining = Math.max(loc.remainingMeters, Math.round(directDist * 0.8));
+      const etaSec = estimateRemainingEtaSeconds(
+        remaining,
+        selected.location.velocidad,
+        route.durationSeconds,
+        route.distanceMeters
+      );
+      setSelectedPrediction({
+        workerId: selected.profile.id,
+        destination: dest,
+        route,
+        etaLabel: formatEtaLabel(etaSec),
+        distanceKm: (remaining / 1000).toFixed(1),
+      });
+    };
+
+    const existing = routeCacheRef.current[selected.profile.id];
+    if (!shouldRecomputeRoute(existing, origin, { lat: dest.lat, lng: dest.lng })) {
+      updateEtaState(existing);
+      return;
+    }
+
+    let cancelled = false;
+    void predictRouteToDestination(origin, { lat: dest.lat, lng: dest.lng }).then(route => {
+      if (cancelled) return;
+      routeCacheRef.current[selected.profile.id] = route;
+      updateEtaState(route);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [destinations, selected]);
   const coordinates = useMemo<LatLng[]>(() => workers.map(worker => ({ latitude: worker.location.latitud, longitude: worker.location.longitud })), [workers]);
   const cardBottom = Math.max(insets.bottom, BOTTOM_BAR_MIN_INSET) + BOTTOM_BAR_HEIGHT + 14;
 
@@ -137,17 +237,52 @@ export function LiveFleetMap({ workers, loading, error, onRefresh, overlayTop = 
       onMapReady={() => setMapReady(true)}
       onPress={() => setSelectedId(null)}
     >
+      {selectedPrediction && selectedPrediction.route.coordinates.length > 1 ? (
+        <>
+          <Polyline
+            coordinates={selectedPrediction.route.coordinates.map(pt => ({ latitude: pt.lat, longitude: pt.lng }))}
+            strokeColor="#EA580C"
+            strokeWidth={4}
+            lineDashPattern={[8, 6]}
+          />
+          <Marker
+            coordinate={{ latitude: selectedPrediction.destination.lat, longitude: selectedPrediction.destination.lng }}
+            anchor={{ x: 0.5, y: 0.5 }}
+          >
+            <View style={styles.destinationPin}>
+              <Text numberOfLines={1} style={styles.destinationPinText}>
+                {selectedPrediction.destination.projectLabel}
+              </Text>
+            </View>
+          </Marker>
+        </>
+      ) : null}
+
       {workers.map(worker => {
         const active = worker.profile.id === selectedId;
         const avatarUrl = worker.profile.avatar_url;
         const workerInitials = initials(worker.profile.nombre);
         const hasBattery = worker.location.bateria != null;
         const hasAvatar = !!avatarUrl && !failedAvatars[worker.profile.id];
+        const elapsedSinceUpdate = Math.min(
+          6,
+          Math.max(0, (Date.now() - new Date(worker.location.updated_at).getTime()) / 1000)
+        );
+        const displayCoord =
+          !worker.isOffline && (worker.location.velocidad || 0) >= 8 && worker.location.rumbo != null
+            ? projectKinematicPosition(
+                worker.location.latitud,
+                worker.location.longitud,
+                worker.location.velocidad,
+                worker.location.rumbo,
+                elapsedSinceUpdate + (kinematicTick >= 0 ? 0 : 0)
+              )
+            : { lat: worker.location.latitud, lng: worker.location.longitud };
 
         return <Marker
           key={worker.profile.id}
           tracksViewChanges={trackMarkerViews}
-          coordinate={{ latitude: worker.location.latitud, longitude: worker.location.longitud }}
+          coordinate={{ latitude: displayCoord.lat, longitude: displayCoord.lng }}
           anchor={{ x: 0.5, y: hasBattery ? 0.65 : 0.5 }}
           zIndex={active ? 2 : 1}
           onPress={event => {
@@ -309,6 +444,15 @@ export function LiveFleetMap({ workers, loading, error, onRefresh, overlayTop = 
                 </Text>
               </View>
             </View>
+
+            {selectedPrediction && selectedPrediction.workerId === selected.profile.id ? (
+              <View style={styles.cardDetailRow}>
+                <Text style={styles.cardDetailLabel}>{t('Destino')}</Text>
+                <Text numberOfLines={1} style={styles.cardDetailValueEta}>
+                  {selectedPrediction.destination.projectLabel} · {selectedPrediction.etaLabel} ({selectedPrediction.distanceKm} km)
+                </Text>
+              </View>
+            ) : null}
           </View>
 
           {/* Footer con Fecha y Hora de última actualización */}
@@ -573,5 +717,27 @@ const styles = StyleSheet.create({
     fontSize: 11,
     color: '#059669',
     textAlign: 'right',
+  },
+  destinationPin: {
+    maxWidth: 180,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 999,
+    backgroundColor: '#EA580C',
+    borderWidth: 2,
+    borderColor: '#FFFFFF',
+    elevation: 4,
+  },
+  destinationPinText: {
+    fontFamily: 'Outfit_700Bold',
+    fontSize: 11,
+    color: '#FFFFFF',
+  },
+  cardDetailValueEta: {
+    fontFamily: 'Outfit_700Bold',
+    fontSize: 12.5,
+    color: '#C2410C',
+    textAlign: 'right',
+    flexShrink: 1,
   },
 });

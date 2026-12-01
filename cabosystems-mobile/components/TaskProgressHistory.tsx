@@ -12,15 +12,51 @@ function activityLabel(row: TaskProgressActivity, tr: (value: string, params?: R
   return tr('Cambió el estado a {value0}', { value0: status });
 }
 
+const CACHE_TTL_MS = 10 * 60 * 1000;
+const MAX_CACHE_ENTRIES = 100;
+const historyCache = new Map<string, { version: string; data: TaskProgressActivity[]; expiresAt: number }>();
+
+function getCachedHistory(taskId: string, version: string): TaskProgressActivity[] | null {
+  const entry = historyCache.get(taskId);
+  if (!entry || entry.version !== version || entry.expiresAt <= Date.now()) {
+    return null;
+  }
+  return entry.data;
+}
+
+function setCachedHistory(taskId: string, version: string, data: TaskProgressActivity[]) {
+  if (historyCache.size >= MAX_CACHE_ENTRIES && !historyCache.has(taskId)) {
+    const oldestKey = historyCache.keys().next().value;
+    if (oldestKey) historyCache.delete(oldestKey);
+  }
+  historyCache.set(taskId, { version, data, expiresAt: Date.now() + CACHE_TTL_MS });
+}
+
 export function TaskProgressHistory({ taskId, version }: { taskId: string; version: string }) {
   const { t: tr } = useTranslation();
-  const [rows, setRows] = useState<TaskProgressActivity[]>([]);
-  const [loading, setLoading] = useState(true);
+  const initialCached = getCachedHistory(taskId, version);
+  const [rows, setRows] = useState<TaskProgressActivity[]>(() => initialCached ?? []);
+  const [loading, setLoading] = useState(() => initialCached === null);
   const [error, setError] = useState(false);
   const [retry, setRetry] = useState(0);
   useEffect(() => {
+    const cached = retry === 0 ? getCachedHistory(taskId, version) : null;
+    if (cached !== null) {
+      setRows(cached);
+      setLoading(false);
+      setError(false);
+      return;
+    }
     let active = true; setLoading(true); setError(false);
-    void getTaskProgressHistory(taskId).then(value => { if (active) setRows(value); }).catch(() => { if (active) setError(true); }).finally(() => { if (active) setLoading(false); });
+    void getTaskProgressHistory(taskId)
+      .then(value => {
+        if (active) {
+          setCachedHistory(taskId, version, value);
+          setRows(value);
+        }
+      })
+      .catch(() => { if (active) setError(true); })
+      .finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
   }, [taskId, version, retry]);
   return <View style={styles.section}><Text style={styles.heading}>{tr('Historial de avances')}</Text>{loading ? <ActivityIndicator color="#f78c26" style={styles.loader} /> : error ? <View style={styles.retryRow}><Text style={styles.empty}>{tr('No se pudo cargar el historial.')}</Text><Pressable style={styles.retry} onPress={() => setRetry(value => value + 1)} accessibilityRole="button"><Text style={styles.retryText}>{tr('Reintentar')}</Text></Pressable></View> : rows.length === 0 ? <Text style={styles.empty}>{tr('Aún no hay avances registrados.')}</Text> : <View style={styles.list}>{rows.map(row => <View key={row.id} style={styles.item}><View style={styles.meta}><Text style={styles.actor}>{row.actor_name}</Text><Text style={styles.date}>{new Intl.DateTimeFormat(getLocale(), { dateStyle:'medium', timeStyle:'short', timeZone:'America/Mazatlan' }).format(new Date(row.captured_at))}</Text></View><Text style={styles.action}>{activityLabel(row,tr)}</Text>{row.comentario ? <Text style={styles.comment}>{row.comentario}</Text> : null}{row.evidence_url ? <Pressable style={styles.evidence} onPress={() => void Linking.openURL(row.evidence_url!)} accessibilityRole="button" accessibilityLabel={tr('Abrir evidencia')}><Image source={{ uri: row.evidence_url }} style={styles.image} contentFit="cover" cachePolicy="memory-disk" transition={150} /><View style={styles.evidenceLabel}><Camera size={14} color="#f78c26" /><Text style={styles.evidenceText}>{tr('Abrir evidencia')}</Text></View></Pressable> : null}</View>)}</View>}</View>;

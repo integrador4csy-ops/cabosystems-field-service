@@ -135,6 +135,7 @@ test('PDF and XLSX contain full activity, preserve literal spreadsheet strings a
     await workbook.xlsx.load(await excel.arrayBuffer());
     const sheet = workbook.getWorksheet('Actividad');
     assert.equal(sheet.rowCount, 134);
+    assert.match(sheet.headerFooter.oddFooter, /^&LCaboSystems Field Service&CFecha de impresión: .+?&R&P \/ &N$/);
     assert.match(sheet.getCell('A3').value, new RegExp(row.actor_name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
     assert.equal(sheet.getCell('A3').type, ExcelJS.ValueType.String);
     assert.deepEqual(sheet.getRow(4).values.slice(1), ['Desarrollo', 'Villa', 'Realizó', 'Acción', 'Comentarios']);
@@ -149,6 +150,11 @@ test('PDF and XLSX contain full activity, preserve literal spreadsheet strings a
     assert.equal(sheet.getCell('A4').fill.fgColor.argb, 'FFF78C26');
     const pdf = await exports.taskReportPdf(report, false); const contents = Buffer.from(await pdf.arrayBuffer()).toString('latin1');
     assert.ok(contents.startsWith('%PDF-')); assert.ok(contents.includes('CaboSystems')); assert.ok((contents.match(/\/Type \/Page\b/g) || []).length > 1);
+    const reportPages = [...contents.matchAll(/stream\r?\n([\s\S]*?)\r?\nendstream/g)].map(match => match[1]);
+    assert.ok(reportPages.length > 0 && reportPages.every(page => page.includes('Fecha de impresi')), 'Every PDF page includes print date footer');
+    const englishPdf = Buffer.from(await (await exports.taskReportPdf(report, true)).arrayBuffer()).toString('latin1');
+    const englishPages = [...englishPdf.matchAll(/stream\r?\n([\s\S]*?)\r?\nendstream/g)].map(match => match[1]);
+    assert.ok(englishPages.length > 0 && englishPages.every(page => page.includes('Print date:')), 'English PDF includes print date footer');
     const groupedReport = { ...report, rows: [...report.rows.map(item => ({ ...item, actor_name: 'Alpha Person' })), { ...row, id: 131, actor_id: uid(9), actor_name: 'Bravo Person' }] };
     const groupedPdf = Buffer.from(await (await exports.taskReportPdf(groupedReport, false)).arrayBuffer()).toString('latin1');
     const pages = [...groupedPdf.matchAll(/stream\r?\n([\s\S]*?)\r?\nendstream/g)].map(match => match[1]);

@@ -1,12 +1,14 @@
-import React, { createContext, useContext, useEffect, useLayoutEffect, useMemo, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Pressable, StyleSheet, View, useWindowDimensions } from 'react-native';
 import Animated, {
+  Easing,
   ReduceMotion,
   cancelAnimation,
   interpolateColor,
   useAnimatedStyle,
   useSharedValue,
   withSpring,
+  withTiming,
   type SharedValue,
 } from 'react-native-reanimated';
 import { Colors } from '@/constants/Theme';
@@ -22,9 +24,30 @@ type Motion = {
   visible: boolean;
   isTablet: boolean;
   windowWidth: number;
+  selectTab: (tab: string) => void;
 };
 
 const Context = createContext<Motion | null>(null);
+
+/**
+ * Recorrido de la cápsula: duración fija, no muelle. Un muelle tarda más
+ * cuanto mayor es la distancia (Tasks -> Chat se sentía lento) y encima
+ * acumulaba trabajo con toques rápidos. 240 ms con salida suave se percibe
+ * igual de un extremo al otro.
+ */
+const CAPSULE_TIMING = {
+  duration: 240,
+  easing: Easing.out(Easing.cubic),
+  reduceMotion: ReduceMotion.System,
+} as const;
+
+const CAPSULE_SPRING = {
+  damping: 21,
+  stiffness: 170,
+  mass: 0.8,
+  overshootClamping: true,
+  reduceMotion: ReduceMotion.System,
+} as const;
 
 export function tabCoverage(position: number, index: number) {
   'worklet';
@@ -43,30 +66,37 @@ export function ConnectedTabBarProvider({
 }) {
   const index = tabs.indexOf(activeTab);
   const position = useSharedValue(Math.max(0, index));
+  const target = useRef(Math.max(0, index));
   const { width: windowWidth } = useWindowDimensions();
   const isTablet = windowWidth >= 600;
 
+  const animateTo = useCallback(
+    (next: number) => {
+      if (!Number.isFinite(next) || next < 0 || next >= tabs.length) return;
+      if (target.current === next) return;
+      target.current = next;
+      if (typeof cancelAnimation === 'function') cancelAnimation(position);
+      position.value = withTiming(next, CAPSULE_TIMING);
+    },
+    [position, tabs.length]
+  );
+
+  // El toque mueve la cápsula de inmediato. Antes solo se movía cuando React ya
+  // había procesado la navegación: ~80 ms de espera antes del primer frame.
+  const selectTab = useCallback(
+    (tab: string) => animateTo(tabs.indexOf(tab)),
+    [animateTo, tabs]
+  );
+
+  // Sincroniza navegaciones que no vienen de un toque (atrás, enlaces, arranque).
   useLayoutEffect(() => {
     if (index < 0) return;
-    if (typeof cancelAnimation === 'function') {
-      cancelAnimation(position);
-    }
-    // Transición estándar Material 3 (~120ms): movimiento directo ultra-fluido, sobredumping sin rebotes
-    // y respuesta táctil instantánea a toques rápidos entre pestañas.
-    position.value = withSpring(index, {
-      damping: 28,
-      stiffness: 340,
-      mass: 0.25,
-      velocity: 0,
-      overshootClamping: true,
-      energyThreshold: 0.005,
-      reduceMotion: ReduceMotion.System,
-    });
-  }, [index, position]);
+    animateTo(index);
+  }, [index, animateTo]);
 
   const value = useMemo(
-    () => ({ position, tabs, visible: index >= 0, isTablet, windowWidth }),
-    [position, tabs, index, isTablet, windowWidth]
+    () => ({ position, tabs, visible: index >= 0, isTablet, windowWidth, selectTab }),
+    [position, tabs, index, isTablet, windowWidth, selectTab]
   );
   return <Context value={value}>{children}</Context>;
 }
@@ -75,6 +105,11 @@ function useMotion() {
   const motion = useContext(Context);
   if (!motion) throw new Error('Connected tab bar requires its provider');
   return motion;
+}
+
+/** Mueve la cápsula al instante desde el toque, sin esperar a la navegación. */
+export function useTabSelect() {
+  return useMotion().selectTab;
 }
 
 export function ConnectedTabBackground() {

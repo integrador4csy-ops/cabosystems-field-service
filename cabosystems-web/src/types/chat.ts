@@ -9,7 +9,7 @@ export interface ChatReaction {
   profile_id: string;
   emoji: string;
   created_at: string;
-  profiles?: { nombre: string } | null;
+  profiles?: { nombre: string; avatar_url?: string | null } | null;
 }
 
 export interface ChatMessageMediaMeta {
@@ -69,6 +69,11 @@ export interface ChatGroup {
   creado_por: string;
   solo_multimedia: boolean;
   proyecto_id?: string | null;
+  archivado?: boolean;
+  archivado_at?: string | null;
+  archivado_por?: string | null;
+  is_pinned?: boolean;
+  pinned_at?: string | null;
   created_at: string;
   // Campos computados / joins
   proyecto?: {

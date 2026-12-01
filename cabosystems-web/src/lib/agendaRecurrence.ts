@@ -15,7 +15,7 @@ export function isoWeekday(day: string): number {
 export function validRecurrence(input: EventInput): boolean {
   const { repeticion, intervalo, dias_semana, repetir_hasta, fecha } = input;
   if (!/^\d{4}-\d{2}-\d{2}$/.test(fecha) || dateKey(parseDateKey(fecha)) !== fecha) return false;
-  if (!['ninguna', 'diaria', 'semanal', 'mensual'].includes(repeticion)) return false;
+  if (!['ninguna', 'diaria', 'semanal', 'mensual', 'anual'].includes(repeticion)) return false;
   if (!Number.isInteger(intervalo) || intervalo < 1 || intervalo > 365) return false;
   if (repetir_hasta !== null && (!/^\d{4}-\d{2}-\d{2}$/.test(repetir_hasta) || dateKey(parseDateKey(repetir_hasta)) !== repetir_hasta || repetir_hasta < fecha)) return false;
   if (repeticion === 'ninguna') return intervalo === 1 && dias_semana.length === 0 && repetir_hasta === null;
@@ -39,6 +39,14 @@ export function occursOn(event: CompanyEvent, day: string): boolean {
     const months = (current.getFullYear() - start.getFullYear()) * 12 + current.getMonth() - start.getMonth();
     const lastDay = new Date(current.getFullYear(), current.getMonth() + 1, 0, 12).getDate();
     return months % event.intervalo === 0 && current.getDate() === Math.min(start.getDate(), lastDay);
+  }
+  if (event.repeticion === 'anual') {
+    const start = parseDateKey(event.fecha);
+    const current = parseDateKey(day);
+    const years = current.getFullYear() - start.getFullYear();
+    if (years < 0 || years % event.intervalo !== 0) return false;
+    const lastDay = new Date(current.getFullYear(), start.getMonth() + 1, 0, 12).getDate();
+    return current.getMonth() === start.getMonth() && current.getDate() === Math.min(start.getDate(), lastDay);
   }
   return false;
 }

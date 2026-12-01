@@ -1,0 +1,219 @@
+/* Google Calendar Modal Design for Create/Edit Fase */
+.fase-gcal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: var(--csy-modal-z, 10000);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background-color: var(--csy-modal-backdrop, rgba(15, 23, 42, 0.45));
+  padding: 16px;
+  backdrop-filter: var(--csy-modal-blur, blur(2px));
+  -webkit-backdrop-filter: var(--csy-modal-blur, blur(2px));
+}
+
+.fase-gcal-modal {
+  width: 480px;
+  max-width: calc(100vw - 32px);
+  display: flex;
+  flex-direction: column;
+  border-radius: 20px;
+  background: #ffffff;
+  box-shadow: 0 16px 40px -8px rgba(0, 0, 0, 0.22);
+  border: 1px solid rgba(0, 0, 0, 0.08);
+  overflow: hidden;
+  animation: faseModalFadeIn 160ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+@keyframes faseModalFadeIn {
+  from {
+    opacity: 0;
+    transform: scale(0.97) translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+
+.fase-gcal-topbar {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 12px 18px 4px;
+}
+
+.fase-gcal-drag-handle {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  color: var(--color-slate-400, #94a3b8);
+}
+
+.fase-gcal-close-btn {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--color-slate-600, #475569);
+  cursor: pointer;
+  transition: background-color 120ms ease, color 120ms ease;
+}
+
+.fase-gcal-close-btn:hover {
+  background: var(--color-slate-100, #f1f5f9);
+  color: var(--color-slate-900, #0f172a);
+}
+
+.fase-gcal-form {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.fase-gcal-header {
+  flex-shrink: 0;
+  padding: 4px 24px 12px;
+  display: flex;
+  flex-direction: column;
+}
+
+.fase-gcal-title-input {
+  width: 100%;
+  height: 44px;
+  padding: 8px 12px;
+  border: 1px solid var(--color-slate-200, #e2e8f0);
+  border-radius: 8px;
+  font-size: 15px;
+  font-weight: 500;
+  color: var(--color-slate-900, #0f172a);
+  background: #ffffff;
+  transition: border-color 140ms ease, box-shadow 140ms ease;
+}
+
+.fase-gcal-title-input:focus {
+  outline: none;
+  border-color: var(--color-brand-500, #f78c26);
+  box-shadow: 0 0 0 2px rgba(247, 140, 38, 0.18);
+}
+
+.fase-gcal-title-input::placeholder {
+  color: var(--color-slate-400, #94a3b8);
+  font-weight: 400;
+}
+
+.fase-gcal-body {
+  padding: 8px 24px 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.fase-gcal-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 16px;
+  width: 100%;
+}
+
+.fase-gcal-row.is-top {
+  align-items: flex-start;
+  padding-top: 4px;
+}
+
+.fase-gcal-row-icon {
+  flex-shrink: 0;
+  color: var(--color-slate-400, #94a3b8);
+  margin-top: 6px;
+}
+
+.fase-gcal-row-content {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.fase-gcal-textarea {
+  width: 100%;
+  min-height: 72px;
+  padding: 10px 12px;
+  border: 1px solid var(--color-slate-200, #e2e8f0);
+  border-radius: 8px;
+  font-size: 13.5px;
+  color: var(--color-slate-800, #1e293b);
+  background: #ffffff;
+  resize: vertical;
+  transition: border-color 140ms ease, box-shadow 140ms ease;
+  font-family: inherit;
+}
+
+.fase-gcal-textarea:focus {
+  outline: none;
+  border-color: var(--color-brand-500, #f78c26);
+  box-shadow: 0 0 0 2px rgba(247, 140, 38, 0.18);
+}
+
+.fase-gcal-footer {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 10px;
+  padding: 12px 24px 16px;
+  border-top: 1px solid var(--color-slate-100, #f1f5f9);
+  background: #ffffff;
+}
+
+.fase-gcal-cancel-btn {
+  height: 38px;
+  padding: 0 16px;
+  border-radius: 10px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--color-slate-700, #334155);
+  background: transparent;
+  border: 1px solid var(--color-slate-200, #e2e8f0);
+  cursor: pointer;
+  transition: background-color 120ms ease, color 120ms ease;
+}
+
+.fase-gcal-cancel-btn:hover {
+  background: var(--color-slate-100, #f1f5f9);
+  color: var(--color-slate-900, #0f172a);
+}
+
+.fase-gcal-submit-btn {
+  height: 38px;
+  padding: 0 20px;
+  border-radius: 10px;
+  font-size: 13px;
+  font-weight: 600;
+  color: #ffffff;
+  background: var(--color-brand-500, #f78c26);
+  border: 0;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  box-shadow: 0 2px 8px -1px rgba(247, 140, 38, 0.35);
+  transition: background-color 120ms ease, transform 80ms ease;
+}
+
+.fase-gcal-submit-btn:hover {
+  background: #ea7a15;
+}
+
+.fase-gcal-submit-btn:active {
+  transform: scale(0.98);
+}
+
+.fase-gcal-submit-btn:disabled,
+.fase-gcal-cancel-btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}

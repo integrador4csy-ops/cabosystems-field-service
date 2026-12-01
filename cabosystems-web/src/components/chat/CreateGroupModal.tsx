@@ -1,6 +1,3 @@
-import { getRoleLabel } from '../../lib/uiTranslations';
-import { useTranslation } from '../../context/LanguageContext';
-import { useDialog } from '../ui/useDialog';
 import React, { useState, useEffect, useRef } from 'react';
 import {
   X,
@@ -9,14 +6,19 @@ import {
   Search,
   Check,
   Video,
-  Sparkles,
   Loader2,
+  GripHorizontal,
+  MapPin,
 } from 'lucide-react';
+import { getRoleLabel } from '../../lib/uiTranslations';
+import { useTranslation } from '../../context/LanguageContext';
+import { useDialog } from '../ui/useDialog';
 import { createChatGroup, getAllProfilesForInvite } from '../../lib/chatApi';
 import { getProjects } from '../../lib/projectsApi';
 import type { Profile } from '../../types/fleet';
 import type { ChatGroup } from '../../types/chat';
 import type { Proyecto } from '../../types/projects';
+import './CreateGroupModal.css';
 
 interface CreateGroupModalProps {
   isOpen: boolean;
@@ -149,280 +151,288 @@ export const CreateGroupModal: React.FC<CreateGroupModalProps> = ({
   if (!isOpen) return null;
 
   return (
-    <div className="fixed inset-0 z-[10000] flex items-center justify-center bg-slate-950/50 backdrop-blur-xs p-4 animate-in fade-in duration-150">
+    <div
+      className="creategroup-gcal-backdrop"
+      onMouseDown={(e) => {
+        if (e.target === e.currentTarget && !submitting) onClose();
+      }}
+    >
       <div
-        ref={dialogRef} role="dialog" aria-modal="true" aria-label={t("Crear grupo")} tabIndex={-1}
-        className="minimal-modal w-full max-w-xl rounded-2xl border border-slate-200 bg-white shadow-theme-md overflow-hidden flex flex-col max-h-[calc(var(--app-viewport-height)-32px)]"
+        ref={dialogRef}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="creategroup-modal-title"
+        tabIndex={-1}
+        className="creategroup-gcal-modal"
         onClick={(e) => e.stopPropagation()}
       >
-        {/* Header - TailAdmin style */}
-        <div className="flex items-center justify-between border-b border-slate-100 px-6 py-4 bg-white">
-          <div className="flex items-center gap-2.5">
-            <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-slate-50 text-slate-600">
-              <Users size={18} />
-            </div>
-            <div>
-              <h3 className="text-sm font-semibold text-[#343e48]">
-                {t("Crear Grupo de Trabajo")}</h3>
-              <p className="text-xs text-slate-500">
-                {t("Canal de comunicación y coordinación en tiempo real")}</p>
-            </div>
+        {/* Topbar: Drag Handle & Close */}
+        <header className="creategroup-gcal-topbar">
+          <div className="creategroup-gcal-drag-handle" aria-hidden="true" title="CaboSystems">
+            <GripHorizontal size={18} />
           </div>
           <button
             type="button"
+            disabled={submitting}
             onClick={onClose}
-            className="flex h-8 w-8 items-center justify-center rounded-lg text-slate-400 hover:text-slate-600 hover:bg-slate-100 transition-colors"
+            aria-label={t("Cancelar")}
+            className="creategroup-gcal-close-btn"
           >
             <X size={18} />
           </button>
-        </div>
+        </header>
 
-        {/* Form Body */}
-        <form onSubmit={handleSubmit} className="flex min-h-0 flex-1 flex-col">
-          <div className="min-h-0 flex-1 overflow-y-auto p-6 space-y-5">
-          {errorMsg && (
-            <div className="rounded-lg border border-rose-200 bg-rose-50 p-3 text-xs font-semibold text-rose-700">
-              {t(errorMsg)}
-            </div>
-          )}
-
-          {/* Group Photo & Basic Details */}
-          <div className="flex items-start gap-4">
-            <div className="relative group shrink-0">
-              <input
-                ref={fileInputRef}
-                type="file"
-                accept="image/*"
-                onChange={handlePhotoSelect}
-                className="hidden"
-              />
-              <button
-                type="button"
-                onClick={() => fileInputRef.current?.click()}
-                className="flex h-16 w-16 items-center justify-center rounded-2xl border-2 border-dashed border-slate-300 bg-slate-50 hover:bg-slate-50 hover:border-[#f78c26] text-slate-400 hover:text-slate-600 transition-all overflow-hidden"
-              >
-                {fotoPreview ? (
-                  <img
-                    src={fotoPreview}
-                    alt={t("Preview")}
-                    className="h-full w-full object-cover"
-                  />
-                ) : (
-                  <Camera size={22} />
-                )}
-              </button>
-              <div className="mt-1 text-[10px] text-center text-slate-400 font-medium">
-                {fotoPreview ? t("Cambiar") : t("Foto")}
-              </div>
-            </div>
-
-            <div className="flex-1 space-y-3">
-              <div>
-                <label className="block text-xs font-semibold text-[#343e48] mb-1">
-                  {t("Nombre del Grupo")}<span className="text-rose-500">*</span>
-                </label>
+        {/* Form */}
+        <form onSubmit={handleSubmit} className="creategroup-gcal-form">
+          {/* Header: Photo Picker + Group Name & Description */}
+          <div className="creategroup-gcal-header">
+            <div className="flex items-start gap-4">
+              {/* Photo Uploader */}
+              <div className="relative group shrink-0">
                 <input
-                  type="text"
-                  required
-                  placeholder={t("Ej: Instalaciones Villa 402 - Pedregal")}
-                  value={nombre}
-                  onChange={(e) => setNombre(e.target.value)}
-                  className="w-full rounded-lg border border-slate-200 bg-white px-3.5 py-2 text-xs font-medium text-[#343e48] placeholder-slate-400 focus:border-[#f78c26] focus:ring-2 focus:ring-orange-100 outline-hidden transition-all"
+                  ref={fileInputRef}
+                  type="file"
+                  accept="image/*"
+                  onChange={handlePhotoSelect}
+                  className="sr-only"
                 />
-              </div>
-
-              <div>
-                <label className="block text-xs font-semibold text-[#343e48] mb-1">
-                  {t("Descripción (Opcional)")}</label>
-                <input
-                  type="text"
-                  placeholder={t("Objetivo, detalles del proyecto o instrucciones")}
-                  value={descripcion}
-                  onChange={(e) => setDescripcion(e.target.value)}
-                  className="w-full rounded-lg border border-slate-200 bg-white px-3.5 py-2 text-xs font-medium text-[#343e48] placeholder-slate-400 focus:border-[#f78c26] focus:ring-2 focus:ring-orange-100 outline-hidden transition-all"
-                />
-              </div>
-            </div>
-          </div>
-
-          {/* Villa Vinculada Opcional */}
-          <div>
-            <label className="block text-xs font-semibold text-[#343e48] mb-1">
-              {t("Villa vinculada (opcional)")}
-            </label>
-            <select
-              value={selectedProjectId}
-              onChange={(e) => setSelectedProjectId(e.target.value)}
-              className="w-full rounded-lg border border-slate-200 bg-white px-3.5 py-2 text-xs font-medium text-[#343e48] focus:border-[#f78c26] focus:ring-2 focus:ring-orange-100 outline-hidden transition-all"
-            >
-              <option value="">{t("Ninguna (Chat general)")}</option>
-              {availableProjects.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.desarrollo} · {p.villa}
-                </option>
-              ))}
-            </select>
-            <p className="text-[11px] text-slate-500 font-medium mt-1">
-              {t("Solo puedes vincular villas que tienes permitido consultar.")}
-            </p>
-          </div>
-
-          {/* Modo Solo Multimedia Switch */}
-          <div className="rounded-2xl border border-slate-200 bg-slate-50 p-4 transition-all">
-            <label className="flex items-center justify-between cursor-pointer">
-              <div className="flex items-start gap-3 pr-4">
-                <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-slate-50 text-slate-600 shrink-0 mt-0.5">
-                  <Video size={16} />
-                </div>
-                <div>
-                  <span className="text-xs font-semibold text-[#343e48] flex items-center gap-1.5">
-                    {t("Modo \"Solo Multimedia\" (Fotos y Videos de Evidencia)")}</span>
-                  <p className="text-[11px] text-slate-500 font-medium leading-relaxed mt-0.5">
-                    {t("Los técnicos sólo podrán enviar fotografías y videos técnicos. El texto está restringido únicamente para coordinadores y administradores.")}</p>
-                </div>
-              </div>
-              <input
-                type="checkbox"
-                checked={soloMultimedia}
-                onChange={(e) => setSoloMultimedia(e.target.checked)}
-                className="h-5 w-5 rounded-md border-slate-300 text-slate-600 focus:ring-[#f78c26] cursor-pointer"
-              />
-            </label>
-          </div>
-
-          {/* Member Selection List */}
-          <div className="space-y-2.5">
-            <div className="flex items-center justify-between">
-              <label className="text-xs font-semibold text-[#343e48] flex items-center gap-2">
-                <span>{t("Agregar Colaboradores")}</span>
-                <span className="rounded-full bg-slate-50 text-slate-600 px-2 py-0.5 text-[10px] font-extrabold">
-                  {selectedMemberIds.length} {t("seleccionados")}</span>
-              </label>
-              {filteredProfiles.length > 0 && (
                 <button
                   type="button"
-                  onClick={handleSelectAll}
-                  className="text-[11px] font-semibold text-slate-600 hover:underline"
+                  onClick={() => fileInputRef.current?.click()}
+                  className="flex h-20 w-20 items-center justify-center rounded-2xl border-2 border-dashed border-slate-300 bg-slate-50 hover:bg-orange-50/40 hover:border-brand-500 text-slate-400 hover:text-brand-500 transition-all overflow-hidden cursor-pointer"
+                  title={fotoPreview ? t("Cambiar foto") : t("Agregar foto del grupo")}
                 >
-                  {selectedMemberIds.length === filteredProfiles.length
-                    ? t("Deseleccionar todos")
-                    : t("Seleccionar todos")}
-                </button>
-              )}
-            </div>
-
-            {/* Member Search Bar */}
-            <div className="relative">
-              <Search
-                size={14}
-                className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400"
-              />
-              <input
-                type="text"
-                placeholder={t("Buscar colaboradores por nombre o rol...")}
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                className="w-full rounded-lg border border-slate-200 bg-slate-50/60 pl-8.5 pr-3 py-1.5 text-xs font-medium text-[#343e48] placeholder-slate-400 focus:border-[#f78c26] focus:bg-white focus:ring-2 focus:ring-orange-100 outline-hidden transition-all"
-              />
-            </div>
-
-            {/* Collaborators List */}
-            <div className="max-h-48 overflow-y-auto rounded-lg border border-slate-200 divide-y divide-slate-100 bg-white">
-              {loadingProfiles ? (
-                <div className="flex items-center justify-center p-6 text-xs text-slate-400 gap-2">
-                  <Loader2 size={16} className="animate-spin text-slate-600" />
-                  <span>{t("Cargando colaboradores...")}</span>
-                </div>
-              ) : filteredProfiles.length === 0 ? (
-                <div className="p-4 text-center text-xs text-slate-400">
-                  {searchQuery
-                    ? t("No se encontraron colaboradores con esa búsqueda")
-                    : t("No hay colaboradores registrados")}
-                </div>
-              ) : (
-                filteredProfiles.map((p) => {
-                  const isSelected = selectedMemberIds.includes(p.id);
-                  const name = p.nombre || p.full_name || t("Técnico");
-                  const initials = name
-                    .split(' ')
-                    .filter(Boolean)
-                    .map((n) => n[0])
-                    .join('')
-                    .substring(0, 2)
-                    .toUpperCase();
-
-                  return (
-                    <div
-                      key={p.id}
-                      onClick={() => toggleMember(p.id)}
-                      className={`flex items-center justify-between p-2.5 px-3 hover:bg-slate-50 cursor-pointer transition-colors ${
-                        isSelected ? 'bg-slate-50' : ''
-                      }`}
-                    >
-                      <div className="flex items-center gap-2.5">
-                        <div className="flex h-7.5 w-7.5 items-center justify-center rounded-lg bg-slate-50 text-slate-600 text-xs font-semibold shrink-0 overflow-hidden">
-                          {p.avatar_url ? (
-                            <img
-                              src={p.avatar_url}
-                              alt=""
-                              className="h-full w-full object-cover"
-                            />
-                          ) : (
-                            <span>{initials}</span>
-                          )}
-                        </div>
-                        <div>
-                          <p className="text-xs font-semibold text-[#343e48]">{name}</p>
-                          <p className="text-[10px] font-medium text-slate-400 capitalize">
-                            {getRoleLabel(p.rol, t)}
-                          </p>
-                        </div>
-                      </div>
-
-                      <div
-                        className={`flex h-5 w-5 items-center justify-center rounded-md border transition-all ${
-                          isSelected
-                            ? 'bg-brand-500 border-[#f78c26] text-white'
-                            : 'border-slate-300 bg-white'
-                        }`}
-                      >
-                        {isSelected && <Check size={13} strokeWidth={3} />}
-                      </div>
+                  {fotoPreview ? (
+                    <img
+                      src={fotoPreview}
+                      alt={t("Preview")}
+                      className="h-full w-full object-cover"
+                    />
+                  ) : (
+                    <div className="flex flex-col items-center justify-center gap-1">
+                      <Camera size={22} />
+                      <span className="text-[10px] font-medium">{t("Foto")}</span>
                     </div>
-                  );
-                })
-              )}
+                  )}
+                </button>
+              </div>
+
+              {/* Title & Description Inputs */}
+              <div className="flex-1 min-w-0 flex flex-col gap-2.5">
+                <input
+                  id="creategroup-modal-title"
+                  type="text"
+                  required
+                  maxLength={100}
+                  placeholder={t("Nombre del Grupo * (ej. Instalaciones Villa 402)")}
+                  value={nombre}
+                  onChange={(e) => setNombre(e.target.value)}
+                  className="creategroup-gcal-input font-semibold text-slate-900"
+                />
+                <input
+                  type="text"
+                  maxLength={250}
+                  placeholder={t("Descripción (Opcional - objetivo o instrucciones)...")}
+                  value={descripcion}
+                  onChange={(e) => setDescripcion(e.target.value)}
+                  className="creategroup-gcal-input text-xs text-slate-600"
+                />
+              </div>
             </div>
           </div>
 
+          {/* Scrollable Body */}
+          <div className="creategroup-gcal-body">
+            {errorMsg && (
+              <div role="alert" className="rounded-lg bg-orange-50 border border-orange-200 px-3.5 py-2 text-xs font-medium text-orange-700">
+                {t(errorMsg)}
+              </div>
+            )}
+
+            {/* Row 1: Villa vinculada (MapPin) */}
+            <div className="creategroup-gcal-row is-centered">
+              <MapPin className="creategroup-gcal-row-icon" size={20} aria-hidden="true" />
+              <div className="creategroup-gcal-row-content">
+                <select
+                  aria-label={t("Villa vinculada (opcional)")}
+                  value={selectedProjectId}
+                  onChange={(e) => setSelectedProjectId(e.target.value)}
+                  className="creategroup-gcal-input cursor-pointer"
+                >
+                  <option value="">{t("Ninguna (Chat general)")}</option>
+                  {availableProjects.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.desarrollo} · {p.villa}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+
+            {/* Row 2: Modo Solo Multimedia (Video) */}
+            <div className="creategroup-gcal-row is-centered">
+              <Video className="creategroup-gcal-row-icon" size={20} aria-hidden="true" />
+              <div className="creategroup-gcal-row-content">
+                <label className="flex h-11 items-center justify-between w-full cursor-pointer rounded-lg border border-slate-200 bg-white px-3.5 hover:border-slate-300 hover:bg-slate-50/60 transition-colors">
+                  <span className="text-xs font-semibold text-slate-800">
+                    {t("Modo \"Solo Multimedia\" (Fotos y Videos de Evidencia)")}
+                  </span>
+                  <span
+                    className={`flex h-4.5 w-4.5 shrink-0 items-center justify-center rounded border transition-colors ${
+                      soloMultimedia
+                        ? 'border-brand-500 bg-brand-500 text-white'
+                        : 'border-slate-300 bg-white'
+                    }`}
+                    aria-hidden="true"
+                  >
+                    {soloMultimedia && <Check size={11} strokeWidth={3} className="text-white" />}
+                  </span>
+                  <input
+                    type="checkbox"
+                    checked={soloMultimedia}
+                    onChange={(e) => setSoloMultimedia(e.target.checked)}
+                    className="sr-only"
+                  />
+                </label>
+              </div>
+            </div>
+
+            {/* Row 3: Agregar Colaboradores (Users) */}
+            <div className="creategroup-gcal-row is-top">
+              <Users className="creategroup-gcal-row-icon" size={20} aria-hidden="true" />
+              <div className="creategroup-gcal-row-content">
+                <div className="flex items-center justify-between w-full pb-1">
+                  <div className="flex items-center gap-2">
+                    <span className="text-xs font-semibold text-slate-800">{t("Agregar Colaboradores")}</span>
+                    <span className="rounded-full bg-orange-50 border border-orange-200/70 text-brand-700 px-2 py-0.5 text-[10px] font-bold">
+                      {selectedMemberIds.length} {t("seleccionados")}
+                    </span>
+                  </div>
+                  {filteredProfiles.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={handleSelectAll}
+                      className="text-[11px] font-semibold text-brand-600 hover:text-brand-700 hover:underline cursor-pointer"
+                    >
+                      {selectedMemberIds.length === filteredProfiles.length
+                        ? t("Deseleccionar todos")
+                        : t("Seleccionar todos")}
+                    </button>
+                  )}
+                </div>
+
+                {/* Member Search Bar */}
+                <div className="relative w-full">
+                  <Search
+                    size={14}
+                    className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none"
+                  />
+                  <input
+                    type="text"
+                    placeholder={t("Buscar colaboradores por nombre o rol...")}
+                    value={searchQuery}
+                    onChange={(e) => setSearchQuery(e.target.value)}
+                    className="w-full rounded-lg border border-slate-200 bg-slate-50/60 pl-9 pr-3.5 py-2 text-xs font-medium text-slate-800 placeholder-slate-400 focus:border-brand-500 focus:bg-white focus:ring-2 focus:ring-brand-500/15 outline-none transition-all"
+                  />
+                </div>
+
+                {/* Collaborators List */}
+                <div className="max-h-52 overflow-y-auto rounded-lg border border-slate-200 divide-y divide-slate-100 bg-white w-full">
+                  {loadingProfiles ? (
+                    <div className="flex items-center justify-center p-6 text-xs text-slate-400 gap-2">
+                      <Loader2 size={16} className="animate-spin text-brand-500" />
+                      <span>{t("Cargando colaboradores...")}</span>
+                    </div>
+                  ) : filteredProfiles.length === 0 ? (
+                    <div className="p-4 text-center text-xs text-slate-400">
+                      {searchQuery
+                        ? t("No se encontraron colaboradores con esa búsqueda")
+                        : t("No hay colaboradores registrados")}
+                    </div>
+                  ) : (
+                    filteredProfiles.map((p) => {
+                      const isSelected = selectedMemberIds.includes(p.id);
+                      const name = p.nombre || p.full_name || t("Técnico");
+                      const initials = name
+                        .split(' ')
+                        .filter(Boolean)
+                        .map((n) => n[0])
+                        .join('')
+                        .substring(0, 2)
+                        .toUpperCase();
+
+                      return (
+                        <div
+                          key={p.id}
+                          onClick={() => toggleMember(p.id)}
+                          className={`flex items-center justify-between p-2.5 px-3 hover:bg-slate-50 cursor-pointer transition-colors ${
+                            isSelected ? 'bg-orange-50/30' : ''
+                          }`}
+                        >
+                          <div className="flex items-center gap-2.5 min-w-0">
+                            <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-slate-100 text-slate-600 text-xs font-semibold shrink-0 overflow-hidden">
+                              {p.avatar_url ? (
+                                <img
+                                  src={p.avatar_url}
+                                  alt=""
+                                  className="h-full w-full object-cover"
+                                />
+                              ) : (
+                                <span>{initials}</span>
+                              )}
+                            </div>
+                            <div className="min-w-0">
+                              <p className="truncate text-xs font-semibold text-slate-800">{name}</p>
+                              <p className="truncate text-[10px] font-medium text-slate-400 capitalize">
+                                {getRoleLabel(p.rol, t)}
+                              </p>
+                            </div>
+                          </div>
+
+                          <span
+                            className={`flex h-4.5 w-4.5 shrink-0 items-center justify-center rounded border transition-colors ${
+                              isSelected
+                                ? 'bg-brand-500 border-brand-500 text-white'
+                                : 'border-slate-300 bg-white'
+                            }`}
+                            aria-hidden="true"
+                          >
+                            {isSelected && <Check size={11} strokeWidth={3} className="text-white" />}
+                          </span>
+                        </div>
+                      );
+                    })
+                  )}
+                </div>
+              </div>
+            </div>
           </div>
 
           {/* Footer Actions */}
-          <div className="flex items-center justify-end gap-2.5 px-6 py-4 shrink-0 bg-white border-t border-slate-100">
+          <footer className="creategroup-gcal-footer">
             <button
               type="button"
+              disabled={submitting}
               onClick={onClose}
-              className="rounded-lg border border-slate-200 px-4 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-50 transition-colors"
+              className="creategroup-gcal-btn-cancel"
             >
-              {t("Cancelar")}</button>
+              {t("Cancelar")}
+            </button>
             <button
               type="submit"
               disabled={submitting}
-              className="flex items-center gap-2 rounded-lg bg-brand-500 hover:bg-brand-700 px-5 py-2 text-xs font-semibold text-white shadow-xs transition-all disabled:opacity-50 cursor-pointer"
+              className="creategroup-gcal-btn-primary"
             >
               {submitting ? (
                 <>
-                  <Loader2 size={14} className="animate-spin" />
+                  <Loader2 size={15} className="animate-spin" />
                   <span>{t("Creando...")}</span>
                 </>
               ) : (
-                <>
-                  <Sparkles size={14} />
-                  <span>{t("Crear Grupo")}</span>
-                </>
+                <span>{t("Crear Grupo")}</span>
               )}
             </button>
-          </div>
+          </footer>
         </form>
       </div>
     </div>

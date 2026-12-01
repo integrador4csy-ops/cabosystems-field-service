@@ -75,12 +75,17 @@ serve(async (req) => {
         resolved: 'Cerrado',
         rejected: 'Cerrado',
       };
-      const managedBy = warranty.area === 'operations' ? 'Compras' : 'Operaciones';
       recipientIds = [warranty.responsible_id];
-      title = `Garantía GAR-${String(warranty.case_number).padStart(4, '0')} actualizada`;
-      message = `${warranty.equipment}: ${statusLabels[warranty.status] || warranty.status}. Gestionada por ${managedBy}.`;
+      if (body?.action === 'assigned') {
+        title = `Nueva garantía asignada · GAR-${String(warranty.case_number).padStart(4, '0')}`;
+        message = `Se te asignó el caso de ${warranty.equipment}.`;
+        eventKey = `warranty-assigned:${warranty.id}:${warranty.responsible_id}:${Date.now()}`;
+      } else {
+        title = `Garantía GAR-${String(warranty.case_number).padStart(4, '0')} actualizada`;
+        message = `${warranty.equipment}: ${statusLabels[warranty.status] || warranty.status}.`;
+        eventKey = `warranty:${warranty.id}:${warranty.updated_at}`;
+      }
       data = { target: 'warranties' };
-      eventKey = `warranty:${warranty.id}:${warranty.updated_at}`;
     }
 
     if (!recipientIds.length) return json({ success: true, sentCount: 0 });

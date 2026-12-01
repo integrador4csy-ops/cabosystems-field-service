@@ -1,13 +1,19 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import MapView, { Marker, Polyline, PROVIDER_GOOGLE, type LatLng } from 'react-native-maps';
-import { ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Pause, Play, Route, UserRound, Users } from 'lucide-react-native';
+import { ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Pause, Play, Route, Search, UserRound, Users, X } from 'lucide-react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { BOTTOM_BAR_HEIGHT, BOTTOM_BAR_MIN_INSET } from '@/constants/NavigationLayout';
 import { Colors } from '@/constants/Theme';
 import { getFleetMapWorkers, type FleetMapWorker } from '@/lib/fleetMap';
+import { AssigneeAvatar } from '@/components/AssigneeAvatar';
 import { useLanguage } from '@/lib/i18n';
 import { supabase } from '@/lib/supabase';
+import {
+  alignTimestampsToSnappedPath,
+  interpolateAlongTimedPath,
+  snapPathToRoads,
+} from '@/lib/trajectoryRouting';
 
 type HistoryPoint = LatLng & { time: number; accuracy: number; speed: number };
 
@@ -69,20 +75,35 @@ export function MobileRouteHistory({ searchQuery, overlayTop }: Props) {
   const [workers, setWorkers] = useState<FleetMapWorker[]>([]);
   const [selectedId, setSelectedId] = useState('');
   const [listOpen, setListOpen] = useState(false);
+  const [techSearch, setTechSearch] = useState('');
   const [day, setDay] = useState(() => dateKey(new Date()));
-  const [points, setPoints] = useState<HistoryPoint[]>([]);
+  const [rawPoints, setRawPoints] = useState<HistoryPoint[]>([]);
+  const [snappedPoints, setSnappedPoints] = useState<HistoryPoint[] | null>(null);
+  const [useRoadSnap, setUseRoadSnap] = useState(true);
   const [loading, setLoading] = useState(true);
   const [playing, setPlaying] = useState(false);
-  const [cursor, setCursor] = useState(0);
+  const [progress, setProgress] = useState(0);
+
+  const points = useMemo(
+    () => (useRoadSnap && snappedPoints && snappedPoints.length >= 2 ? snappedPoints : rawPoints),
+    [rawPoints, snappedPoints, useRoadSnap]
+  );
+
+  const nonAdminWorkers = useMemo(
+    () => workers.filter((worker) => worker.profile.rol !== 'admin'),
+    [workers]
+  );
 
   const filteredWorkers = useMemo(() => {
-    const query = searchQuery.trim().toLocaleLowerCase();
-    return query ? workers.filter(worker => worker.profile.nombre.toLocaleLowerCase().includes(query)) : workers;
-  }, [searchQuery, workers]);
+    const query = (techSearch || searchQuery).trim().toLocaleLowerCase();
+    return query
+      ? nonAdminWorkers.filter((worker) => worker.profile.nombre.toLocaleLowerCase().includes(query))
+      : nonAdminWorkers;
+  }, [nonAdminWorkers, searchQuery, techSearch]);
 
   const selectedWorker = useMemo(() => {
-    return workers.find(w => w.profile.id === selectedId) || null;
-  }, [workers, selectedId]);
+    return nonAdminWorkers.find(w => w.profile.id === selectedId) || null;
+  }, [nonAdminWorkers, selectedId]);
 
   useEffect(() => { void getFleetMapWorkers().then(setWorkers).catch(() => setWorkers([])); }, []);
   useEffect(() => {
@@ -90,25 +111,53 @@ export function MobileRouteHistory({ searchQuery, overlayTop }: Props) {
   }, [filteredWorkers, selectedId]);
 
   const loadHistory = useCallback(async () => {
-    if (!selectedId) { setPoints([]); setLoading(false); return; }
-    setLoading(true); setPlaying(false); setCursor(0);
+    if (!selectedId) { setRawPoints([]); setSnappedPoints(null); setLoading(false); return; }
+    setLoading(true); setPlaying(false); setProgress(0); setSnappedPoints(null);
     const start = new Date(`${day}T00:00:00`);
     const end = new Date(`${day}T23:59:59.999`);
     const { data } = await supabase.from('historial_ubicaciones').select('latitud,longitud,precision,velocidad,created_at')
       .eq('usuario_id', selectedId).gte('created_at', start.toISOString()).lte('created_at', end.toISOString()).order('created_at');
-    setPoints(stabilize(data || []));
+    const stabilized = stabilize(data || []);
+    setRawPoints(stabilized);
     setLoading(false);
+
+    if (stabilized.length >= 2) {
+      const timedInput = stabilized.map((p) => ({ lat: p.latitude, lng: p.longitude, time: p.time }));
+      void snapPathToRoads(timedInput).then((res) => {
+        if (!res.matched) return;
+        const aligned = alignTimestampsToSnappedPath(timedInput, res.coordinates);
+        setSnappedPoints(
+          aligned.map((pt) => ({
+            latitude: pt.lat,
+            longitude: pt.lng,
+            time: pt.time,
+            accuracy: 10,
+            speed: 0,
+          }))
+        );
+      });
+    }
   }, [day, selectedId]);
 
   useEffect(() => { void loadHistory(); }, [loadHistory]);
   useEffect(() => {
     if (!playing || points.length < 2) return;
-    const timer = setInterval(() => setCursor(current => {
-      if (current >= points.length - 1) { setPlaying(false); return current; }
-      return current + 1;
-    }), 650);
+    const maxProgress = points.length - 1;
+    const totalDurationMs = Math.min(26_000, Math.max(7_000, rawPoints.length * 420));
+    const stepMs = 60;
+    const delta = (maxProgress / totalDurationMs) * stepMs;
+    const timer = setInterval(() => {
+      setProgress((current) => {
+        const next = current + delta;
+        if (next >= maxProgress) {
+          setPlaying(false);
+          return maxProgress;
+        }
+        return next;
+      });
+    }, stepMs);
     return () => clearInterval(timer);
-  }, [playing, points.length]);
+  }, [playing, points.length, rawPoints.length]);
   useEffect(() => {
     if (!mapReady || !points.length) return;
     const unique = points.filter((point, index) => index === 0 || point.latitude !== points[index - 1].latitude || point.longitude !== points[index - 1].longitude);
@@ -127,7 +176,21 @@ export function MobileRouteHistory({ searchQuery, overlayTop }: Props) {
   const moveDay = (offset: number) => {
     const next = new Date(`${day}T12:00:00`); next.setDate(next.getDate() + offset); setDay(dateKey(next));
   };
-  const current = points[Math.min(cursor, Math.max(0, points.length - 1))];
+  const timedPoints = useMemo(
+    () => points.map((p) => ({ lat: p.latitude, lng: p.longitude, time: p.time })),
+    [points]
+  );
+  const playbackState = useMemo(
+    () => interpolateAlongTimedPath(timedPoints, progress),
+    [progress, timedPoints]
+  );
+  const currentLatLng: LatLng | null = points.length
+    ? { latitude: playbackState.point.lat, longitude: playbackState.point.lng }
+    : null;
+  const progressTrail: LatLng[] = useMemo(
+    () => playbackState.trail.map((pt) => ({ latitude: pt.lat, longitude: pt.lng })),
+    [playbackState.trail]
+  );
   const bottom = Math.max(insets.bottom, BOTTOM_BAR_MIN_INSET) + BOTTOM_BAR_HEIGHT + 12;
 
   return <View style={styles.container}>
@@ -141,9 +204,9 @@ export function MobileRouteHistory({ searchQuery, overlayTop }: Props) {
       toolbarEnabled={false}
       onMapReady={() => setMapReady(true)}
     >
-      {points.length > 1 ? <Polyline coordinates={points} strokeColor="#94A3B8" strokeWidth={3} /> : null}
-      {cursor > 0 ? <Polyline coordinates={points.slice(0, cursor + 1)} strokeColor={Colors.primary} strokeWidth={5} /> : null}
-      {current ? <Marker coordinate={current} anchor={{ x: 0.5, y: 0.5 }}>
+      {points.length > 1 ? <Polyline coordinates={points} strokeColor="#94A3B8" strokeWidth={3.5} /> : null}
+      {progress > 0 && progressTrail.length > 1 ? <Polyline coordinates={progressTrail} strokeColor={Colors.primary} strokeWidth={5} /> : null}
+      {currentLatLng ? <Marker coordinate={currentLatLng} anchor={{ x: 0.5, y: 0.5 }}>
         <View style={styles.personMarker}><UserRound size={19} color="#FFFFFF" strokeWidth={2.2} /></View>
       </Marker> : null}
     </MapView>
@@ -166,12 +229,20 @@ export function MobileRouteHistory({ searchQuery, overlayTop }: Props) {
           accessibilityRole="button"
           accessibilityLabel={en ? 'Select technician' : 'Seleccionar técnico'}
         >
-          <UserRound size={15} color={listOpen ? '#FFFFFF' : '#f78c26'} strokeWidth={2.4} />
+          {selectedWorker ? (
+            <AssigneeAvatar
+              name={selectedWorker.profile.nombre}
+              avatarUrl={selectedWorker.profile.avatar_url}
+              size={22}
+            />
+          ) : (
+            <UserRound size={15} color="#f78c26" strokeWidth={2.4} />
+          )}
           <Text numberOfLines={1} style={[styles.techTriggerText, listOpen && styles.techTriggerTextActive]}>
             {selectedWorker?.profile?.nombre || (en ? 'Select technician' : 'Seleccionar técnico')}
           </Text>
           {listOpen ? (
-            <ChevronUp size={14} color={listOpen ? '#FFFFFF' : '#343E48'} />
+            <ChevronUp size={14} color="#f78c26" />
           ) : (
             <ChevronDown size={14} color="#343E48" />
           )}
@@ -190,6 +261,22 @@ export function MobileRouteHistory({ searchQuery, overlayTop }: Props) {
             <View style={styles.checklistBadge}>
               <Text style={styles.checklistBadgeText}>{filteredWorkers.length}</Text>
             </View>
+          </View>
+          <View style={styles.checklistSearchBox}>
+            <Search size={14} color="#64748B" />
+            <TextInput
+              value={techSearch}
+              onChangeText={setTechSearch}
+              placeholder={en ? 'Search technician...' : 'Buscar técnico...'}
+              placeholderTextColor="#94A3B8"
+              style={styles.checklistSearchInput}
+              returnKeyType="search"
+            />
+            {techSearch.length > 0 && (
+              <Pressable onPress={() => setTechSearch('')} hitSlop={8}>
+                <X size={14} color="#64748B" />
+              </Pressable>
+            )}
           </View>
           <ScrollView
             nestedScrollEnabled
@@ -211,9 +298,11 @@ export function MobileRouteHistory({ searchQuery, overlayTop }: Props) {
                   accessibilityRole="button"
                   accessibilityState={{ selected: isSelected }}
                 >
-                  <View style={[styles.avatarCircle, isSelected && styles.avatarCircleActive]}>
-                    <Text style={[styles.avatarLetter, isSelected && styles.avatarLetterActive]}>{initials(name)}</Text>
-                  </View>
+                  <AssigneeAvatar
+                    name={name}
+                    avatarUrl={worker.profile.avatar_url}
+                    size={30}
+                  />
                   <Text numberOfLines={1} style={[styles.checklistItemText, isSelected && styles.checklistItemTextActive]}>
                     {name}
                   </Text>
@@ -228,10 +317,24 @@ export function MobileRouteHistory({ searchQuery, overlayTop }: Props) {
     {loading ? <View style={styles.empty}><ActivityIndicator color={Colors.primary} /></View> : !points.length ? <View style={styles.empty}><Route size={24} color={Colors.primary} /><Text style={styles.emptyTitle}>{en ? 'No route recorded' : 'Sin ruta registrada'}</Text><Text style={styles.emptyText}>{en ? 'Choose another technician or date.' : 'Selecciona otro técnico o fecha.'}</Text></View> : null}
 
     {points.length ? <View style={[styles.playback, { bottom }]}>
-      <Pressable onPress={() => { if (cursor >= points.length - 1) setCursor(0); setPlaying(value => !value); }} style={styles.playButton}>{playing ? <Pause size={16} color="#FFFFFF" /> : <Play size={16} color="#FFFFFF" />}</Pressable>
-      <Text style={styles.time}>{formatTime(current.time, en)}</Text>
-      <View style={styles.track}><View style={[styles.progress, { width: `${points.length < 2 ? 100 : cursor / (points.length - 1) * 100}%` }]} /></View>
-      <Text style={styles.time}>{formatTime(points[points.length - 1].time, en)}</Text>
+      <Pressable onPress={() => { if (progress >= points.length - 1) setProgress(0); setPlaying(value => !value); }} style={styles.playButton}>{playing ? <Pause size={16} color="#FFFFFF" /> : <Play size={16} color="#FFFFFF" />}</Pressable>
+      <Text style={styles.time} numberOfLines={1}>{formatTime(playbackState.point.time, en)}</Text>
+      <View style={styles.track}><View style={[styles.progress, { width: `${points.length < 2 ? 100 : (Math.min(progress, points.length - 1) / (points.length - 1)) * 100}%` }]} /></View>
+      <Text style={styles.time} numberOfLines={1}>{formatTime(points[points.length - 1].time, en)}</Text>
+      {snappedPoints && snappedPoints.length >= 2 ? (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={en ? 'Toggle road match' : 'Ajustar a calles'}
+          onPress={() => {
+            setPlaying(false);
+            setProgress(0);
+            setUseRoadSnap((prev) => !prev);
+          }}
+          style={[styles.snapChip, useRoadSnap && styles.snapChipActive]}
+        >
+          <Route size={12} color={useRoadSnap ? '#C2410C' : '#64748B'} />
+        </Pressable>
+      ) : null}
     </View> : null}
   </View>;
 }
@@ -241,14 +344,16 @@ const styles = StyleSheet.create({
   map: { ...StyleSheet.absoluteFill, width: '100%', height: '100%' },
   filters: { position: 'absolute', left: 12, right: 12, gap: 7, zIndex: 30 },
   topControlsRow: { flexDirection: 'row', alignItems: 'center', gap: 7 },
-  dateRow: { flexDirection: 'row', alignItems: 'center', borderRadius: 12, backgroundColor: 'rgba(255,255,255,0.96)', borderWidth: 1, borderColor: 'rgba(52,62,72,0.12)', overflow: 'hidden', shadowColor: '#0F172A', shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.08, shadowRadius: 6, elevation: 3 },
+  dateRow: { flexDirection: 'row', alignItems: 'center', borderRadius: 999, backgroundColor: 'rgba(255,255,255,0.96)', borderWidth: 1, borderColor: 'rgba(52,62,72,0.12)', overflow: 'hidden', shadowColor: '#0F172A', shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.08, shadowRadius: 6, elevation: 3 },
   dateButton: { width: 34, height: 36, alignItems: 'center', justifyContent: 'center' },
   dateText: { minWidth: 84, fontFamily: 'Outfit_600SemiBold', fontSize: 11.5, color: '#343E48', textAlign: 'center' },
-  techTrigger: { flex: 1, height: 36, flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 12, borderRadius: 12, backgroundColor: 'rgba(255,255,255,0.96)', borderWidth: 1, borderColor: 'rgba(52,62,72,0.12)', shadowColor: '#0F172A', shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.08, shadowRadius: 6, elevation: 3 },
-  techTriggerActive: { backgroundColor: '#343E48', borderColor: '#343E48' },
+  techTrigger: { flex: 1, height: 36, flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 12, borderRadius: 999, backgroundColor: 'rgba(255,255,255,0.96)', borderWidth: 1, borderColor: 'rgba(52,62,72,0.12)', shadowColor: '#0F172A', shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.08, shadowRadius: 6, elevation: 3 },
+  techTriggerActive: { backgroundColor: '#FFF7ED', borderColor: '#F78C26' },
   techTriggerText: { flex: 1, fontFamily: 'Outfit_600SemiBold', fontSize: 12, color: '#343E48' },
-  techTriggerTextActive: { color: '#FFFFFF' },
+  techTriggerTextActive: { color: '#C2410C' },
   checklistCard: { borderRadius: 14, borderWidth: 1, borderColor: 'rgba(52,62,72,0.12)', backgroundColor: '#FFFFFF', overflow: 'hidden', shadowColor: '#0F172A', shadowOffset: { width: 0, height: 4 }, shadowOpacity: 0.12, shadowRadius: 10, elevation: 6 },
+  checklistSearchBox: { flexDirection: 'row', alignItems: 'center', gap: 8, marginHorizontal: 10, marginTop: 8, marginBottom: 4, paddingHorizontal: 12, height: 36, borderRadius: 999, borderWidth: 1, borderColor: '#E2E8F0', backgroundColor: '#F8FAFC' },
+  checklistSearchInput: { flex: 1, fontFamily: 'Outfit_400Regular', fontSize: 13, color: '#0F172A', paddingVertical: 0 },
   checklistHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 12, paddingVertical: 10, borderBottomWidth: 1, borderBottomColor: 'rgba(52,62,72,0.08)', backgroundColor: '#FAFAFB' },
   checklistHeaderLeft: { flexDirection: 'row', alignItems: 'center', gap: 7 },
   checklistIconCircle: { width: 24, height: 24, borderRadius: 6, backgroundColor: 'rgba(247,140,38,0.12)', alignItems: 'center', justifyContent: 'center' },
@@ -271,7 +376,9 @@ const styles = StyleSheet.create({
   emptyText: { fontFamily: 'Outfit_400Regular', fontSize: 12, color: '#64748B' },
   playback: { position: 'absolute', left: 12, right: 12, minHeight: 48, flexDirection: 'row', alignItems: 'center', gap: 9, borderRadius: 13, paddingHorizontal: 7, backgroundColor: 'rgba(255,255,255,0.96)', elevation: 5 },
   playButton: { width: 36, height: 36, alignItems: 'center', justifyContent: 'center', borderRadius: 10, backgroundColor: Colors.primary },
-  time: { width: 47, fontFamily: 'Outfit_600SemiBold', fontSize: 10, color: '#475569', textAlign: 'center' },
+  time: { minWidth: 54, fontFamily: 'Outfit_600SemiBold', fontSize: 10, color: '#475569', textAlign: 'center', flexShrink: 0 },
   track: { flex: 1, height: 4, overflow: 'hidden', borderRadius: 2, backgroundColor: '#CBD5E1' },
   progress: { height: '100%', borderRadius: 2, backgroundColor: Colors.primary },
+  snapChip: { width: 32, height: 32, borderRadius: 9, borderWidth: 1, borderColor: '#E2E8F0', backgroundColor: '#F8FAFC', alignItems: 'center', justifyContent: 'center' },
+  snapChipActive: { borderColor: '#FED7AA', backgroundColor: '#FFF7ED' },
 });

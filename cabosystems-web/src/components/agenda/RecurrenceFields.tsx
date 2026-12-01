@@ -6,7 +6,7 @@ import type { EventInput, RecurrenceFrequency } from '../../types/agenda';
 import { AppSelect } from '../ui/AppSelect';
 import { AgendaDateTimeField } from './AgendaDateTimeField';
 
-type RepeatMode = 'ninguna' | 'semanal' | 'mensual' | 'custom';
+type RepeatMode = 'ninguna' | 'semanal' | 'mensual' | 'anual' | 'custom';
 
 export function RecurrenceFields({ input, disabled, onChange }: {
   input: EventInput; disabled: boolean; onChange: (patch: Partial<EventInput>) => void;
@@ -22,12 +22,13 @@ export function RecurrenceFields({ input, disabled, onChange }: {
     if (frequency === 'ninguna') setEndsOnDate(false);
     onChange({ repeticion: frequency, intervalo: 1, dias_semana: frequency === 'semanal' ? [defaultDay] : [], repetir_hasta: frequency === 'ninguna' ? null : input.repetir_hasta });
   };
+  const isSingular = (input.intervalo || 1) === 1;
   const frequencyChanged = (frequency: RecurrenceFrequency) => onChange({ repeticion: frequency, dias_semana: frequency === 'semanal' ? [defaultDay] : [] });
   return <div className="company-recurrence">
     <label>{t('Repetir')}<AppSelect aria-label={t('Repetir')} disabled={disabled} value={mode} onChange={(e) => selectMode(e.target.value as RepeatMode)}>
-      <option value="ninguna">{t('No repetir')}</option><option value="semanal">{t('Cada semana')}</option><option value="mensual">{t('Cada mes')}</option><option value="custom">{t('Personalizado')}</option>
+      <option value="ninguna">{t('No repetir')}</option><option value="semanal">{t('Cada semana')}</option><option value="mensual">{t('Cada mes')}</option><option value="anual">{t('Cada año')}</option><option value="custom">{t('Personalizado')}</option>
     </AppSelect></label>
-    {mode === 'custom' && <div className="company-repeat-interval"><label>{t('Repetir cada')}<input aria-label={t('Intervalo de repetición')} required type="number" min={1} max={365} step={1} value={input.intervalo || ''} onChange={(e) => onChange({ intervalo: Number(e.target.value) })} /></label><label>{t('Unidad de repetición')}<AppSelect aria-label={t('Unidad de repetición')} disabled={disabled} value={input.repeticion} onChange={(e) => frequencyChanged(e.target.value as RecurrenceFrequency)}><option value="diaria">{t('Días')}</option><option value="semanal">{t('Semanas')}</option><option value="mensual">{t('Meses')}</option></AppSelect></label></div>}
+    {mode === 'custom' && <div className="company-repeat-interval"><label>{t('Repetir cada')}<input aria-label={t('Intervalo de repetición')} required type="number" min={1} max={365} step={1} value={input.intervalo || ''} onChange={(e) => onChange({ intervalo: Number(e.target.value) })} /></label><label>{t('Unidad de repetición')}<AppSelect aria-label={t('Unidad de repetición')} disabled={disabled} value={input.repeticion} onChange={(e) => frequencyChanged(e.target.value as RecurrenceFrequency)}><option value="diaria">{isSingular ? t('Día') : t('Días')}</option><option value="semanal">{isSingular ? t('Semana') : t('Semanas')}</option><option value="mensual">{isSingular ? t('Mes') : t('Meses')}</option><option value="anual">{isSingular ? t('Año') : t('Años')}</option></AppSelect></label></div>}
     {input.repeticion === 'semanal' && <div className="company-weekday-field"><span id="repeat-weekdays-label">{t('Días de la semana')}</span><div className="company-weekdays" role="group" aria-labelledby="repeat-weekdays-label">{Array.from({ length: 7 }, (_, index) => {
       const day = index + 1;
       const date = new Date(2024, 0, day, 12);

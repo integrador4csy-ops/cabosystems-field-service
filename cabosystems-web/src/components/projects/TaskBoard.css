@@ -16,17 +16,15 @@
 .task-board-column-content { flex: 1; min-height: 0; overflow-y: auto; padding: 0 8px 10px; scrollbar-width: thin; scrollbar-color: var(--color-slate-300) transparent; }
 .task-board-empty { padding: 28px 12px; text-align: center; font-size: 12px; color: var(--color-slate-500); }
 .task-board-item { position: relative; margin-bottom: 8px; }
+.task-board-item[draggable="true"] { cursor: grab; }
+.task-board-item[draggable="true"]:active { cursor: grabbing; }
 .task-board-item.is-dragging { opacity: .45; }
-.task-board-drag-row { position: absolute; inset: 1px auto 1px 1px; width: 26px; z-index: 1; }
-.task-board-drag-handle { display: flex; align-items: center; justify-content: center; width: 100%; height: 100%; min-height: 38px; border-right: 1px solid var(--color-slate-100); border-radius: 7px 0 0 7px; background: var(--color-slate-50); color: var(--color-slate-400); cursor: grab; }
-.task-board-drag-handle[draggable="true"]:hover { background: var(--color-brand-50); color: var(--color-brand-700); }
-.task-board-drag-handle[draggable="false"] { cursor: default; }
-.task-board-drag-handle:active { cursor: grabbing; }
-.task-board-item .task-card-board { padding-left: 26px; border-radius: 8px; box-shadow: none; }
+.task-board-item .task-card-board { border-radius: 12px; box-shadow: none; }
 .task-card-board .task-card-header,
 .task-card-header-board { display: flex; flex-direction: column; align-items: stretch; gap: 8px; padding: 12px 14px 10px; }
 .task-card-board-top { display: flex; align-items: flex-start; gap: 8px; }
 .task-card-board-top h4 { margin: 0; font-size: 13.5px; line-height: 1.45; font-weight: 600; color: #1e293b; overflow-wrap: anywhere; }
+.task-card-board-badges { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; width: 100%; min-width: 0; }
 .task-card-board-footer { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 28px; }
 .task-card-board-footer-left { display: flex; align-items: center; gap: 7px; min-width: 0; flex: 1; }
 .task-card-board-footer-right { display: flex; align-items: center; gap: 8px; flex-shrink: 0; margin-left: auto; }

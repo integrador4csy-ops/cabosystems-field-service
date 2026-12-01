@@ -8,12 +8,14 @@ import { useDialog } from '../ui/useDialog';
 import './AgendaDateTimeField.css';
 
 interface Props {
+  id?: string;
   type: 'date' | 'time'; value: string; label: string; locale: string;
   onChange: (value: string) => void; min?: string; max?: string; required?: boolean; disabled?: boolean;
+  formatDisplay?: (value: string) => string;
 }
 
 /** The entire field opens a branded picker; the native input retains form validation. */
-export function AgendaDateTimeField({ type, value, label, locale, onChange, min, max, required, disabled }: Props) {
+export function AgendaDateTimeField({ id, type, value, label, locale, onChange, min, max, required, disabled, formatDisplay }: Props) {
   const en = locale.startsWith('en');
   const uid = useId(); const trigger = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(false);
@@ -72,18 +74,26 @@ export function AgendaDateTimeField({ type, value, label, locale, onChange, min,
     if (Number.isInteger(year) && year >= 1900 && year <= 9999) moveMonth(`${year}-${month.slice(5, 7)}-01`);
     else setYearText(month.slice(0, 4));
   };
-  const display = type === 'date' ? value ? parseDateKey(value).toLocaleDateString(locale, { day: '2-digit', month: '2-digit', year: 'numeric' }) : en ? 'Choose date' : 'Elegir fecha' : value || '--:--';
+  const display = formatDisplay
+    ? formatDisplay(value)
+    : type === 'date'
+    ? value
+      ? parseDateKey(value).toLocaleDateString(locale, { day: '2-digit', month: '2-digit', year: 'numeric' })
+      : en
+      ? 'Choose date'
+      : 'Elegir fecha'
+    : value || '--:--';
   const Icon = type === 'date' ? CalendarDays : Clock3;
   return <span className="company-picker">
     <input className="company-picker-native" type={type} value={value} min={min} max={max} required={required} disabled={disabled} tabIndex={-1} aria-hidden="true" onChange={event => onChange(event.target.value)} onInvalid={event => { event.preventDefault(); trigger.current?.focus(); }} />
-    <button ref={trigger} type="button" className="company-picker-trigger" aria-label={label} aria-haspopup="dialog" aria-expanded={open && !disabled} aria-controls={open ? uid : undefined} disabled={disabled} onClick={() => open ? setOpen(false) : show()}><span>{display}</span><Icon size={17} aria-hidden="true" /></button>
+    <button id={id} ref={trigger} type="button" className="company-picker-trigger" aria-label={label} aria-haspopup="dialog" aria-expanded={open && !disabled} aria-controls={open ? uid : undefined} disabled={disabled} onClick={() => open ? setOpen(false) : show()}><span>{display}</span><Icon size={17} aria-hidden="true" /></button>
     {open && !disabled && portalHost && createPortal(<div ref={panel} id={uid} role="dialog" aria-modal="true" aria-label={label} className="agenda-picker-panel" style={{ visibility: 'hidden' }}>
       <div className="agenda-picker-caption">{label}{type === 'time' && <strong>{time}</strong>}</div>
       {type === 'date' ? <>
         <div className="agenda-picker-month">
           <button type="button" aria-label={en ? 'Previous month' : 'Mes anterior'} disabled={month.slice(0, 7) <= '1900-01'} onClick={() => moveMonth(shiftMonth(month, -1))}><ChevronLeft size={17} /></button>
           <select aria-label={en ? 'Month' : 'Mes'} value={Number(month.slice(5, 7)) - 1} onChange={event => moveMonth(`${month.slice(0, 4)}-${String(Number(event.target.value) + 1).padStart(2, '0')}-01`)}>{Array.from({ length: 12 }, (_, index) => <option key={index} value={index}>{new Date(2024, index, 1).toLocaleDateString(locale, { month: 'long' })}</option>)}</select>
-          <input aria-label={en ? 'Year' : 'Año'} type="number" min={1900} max={9999} value={yearText} onChange={event => setYearText(event.target.value)} onBlur={changeYear} onKeyDown={event => { if (event.key === 'Enter') { event.preventDefault(); changeYear(); } }} />
+          <input aria-label={en ? 'Year' : 'Año'} type="number" min={1900} max={9999} value={yearText} onChange={event => setYearText(event.target.value)} onBlur={changeYear} onKeyDown={event => { if (event.key === 'Enter') { event.preventDefault(); if (event.nativeEvent.isComposing || event.keyCode === 229) return; changeYear(); } }} />
           <button type="button" aria-label={en ? 'Next month' : 'Mes siguiente'} disabled={month.slice(0, 7) >= '9999-12'} onClick={() => moveMonth(shiftMonth(month, 1))}><ChevronRight size={17} /></button>
         </div>
         <div className="agenda-picker-weekdays">{days.slice(0, 7).map(day => <span key={day}>{parseDateKey(day).toLocaleDateString(locale, { weekday: 'short' }).replace('.', '')}</span>)}</div>

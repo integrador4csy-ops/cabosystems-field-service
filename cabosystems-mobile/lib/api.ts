@@ -1,6 +1,6 @@
 import { supabase } from './supabase';
 import type { TaskPermissions } from './taskAccess';
-import type { Project, Task, Subtarea, TaskStatus, FieldRecord, CheckInType } from '@/types/database';
+import type { Project, ProyectoRecurso, Task, Subtarea, TaskStatus, FieldRecord, CheckInType } from '@/types/database';
 
 export interface TaskProgressActivity {
   id: number;
@@ -34,13 +34,13 @@ export interface RecordTaskProgressInput {
 
 export interface TaskWithProject extends Task {
   proyectos: (Pick<Project, 'desarrollo'> & { villa?: string; unidad?: string }) | null;
-  profiles: { nombre: string } | null;
+  profiles: { nombre: string; avatar_url?: string | null } | null;
 }
 
 export interface TaskDetail extends Task {
   permissions?: TaskPermissions;
   proyectos: (Pick<Project, 'desarrollo'> & { villa?: string; unidad?: string }) | null;
-  profiles: { nombre: string } | null;
+  profiles: { nombre: string; avatar_url?: string | null } | null;
   subtareas: Subtarea[];
 }
 
@@ -98,7 +98,7 @@ export async function getAllTasks(): Promise<TaskWithProject[]> {
   for (let offset = 0; ; offset += 500) {
     const { data, error } = await supabase
       .from('tareas')
-      .select('*, proyectos(*), profiles(nombre)')
+      .select('*, proyectos(*), profiles!tareas_asignado_a_fkey(nombre, avatar_url)')
       .order('created_at', { ascending: false })
       .order('id')
       .range(offset, offset + 499);
@@ -118,7 +118,7 @@ export async function getAccessibleTasks(userId: string): Promise<TaskWithProjec
 export async function getTaskById(id: string): Promise<TaskDetail> {
   const { data, error } = await supabase
     .from('tareas')
-    .select('*, proyectos(*), profiles(nombre), subtareas(id, titulo, completada)')
+    .select('*, proyectos(*), profiles!tareas_asignado_a_fkey(nombre, avatar_url), subtareas(id, titulo, completada)')
     .eq('id', id)
     .maybeSingle();
 
@@ -143,6 +143,53 @@ export async function updateTaskStatus(id: string, estatus: TaskStatus): Promise
     .single();
 
   if (error) throw error;
+}
+
+export const GENERAL_TASK_PROJECT_SENTINEL = '00000000-0000-0000-0000-000000000000';
+
+export interface CreateTaskInput {
+  proyecto_id?: string | null;
+  es_general?: boolean;
+  fase_id?: string | null;
+  titulo: string;
+  descripcion?: string | null;
+  asignado_a?: string | null;
+  prioridad?: 'baja' | 'media' | 'alta';
+  fecha_programada?: string | null;
+  hora_programada?: string | null;
+}
+
+export async function createTask(input: CreateTaskInput): Promise<TaskWithProject> {
+  const { data, error } = await supabase
+    .from('tareas')
+    .insert({
+      proyecto_id: input.proyecto_id ?? null,
+      es_general: Boolean(input.es_general),
+      fase_id: input.fase_id || null,
+      titulo: input.titulo.trim(),
+      descripcion: input.descripcion?.trim() || null,
+      asignado_a: input.asignado_a || null,
+      prioridad: input.prioridad || 'media',
+      fecha_programada: input.fecha_programada || null,
+      hora_programada: input.hora_programada || null,
+      estatus: 'pendiente',
+    })
+    .select('*, proyectos(*), profiles!tareas_asignado_a_fkey(nombre)')
+    .single();
+
+  if (error) throw error;
+  return normalizeTaskProject(data) as TaskWithProject;
+}
+
+export async function getStaffProfiles(): Promise<Array<{ id: string; nombre: string; rol: string }>> {
+  const { data, error } = await supabase
+    .from('profiles')
+    .select('id, nombre, rol')
+    .eq('activo', true)
+    .order('nombre');
+
+  if (error) throw error;
+  return (data ?? []) as Array<{ id: string; nombre: string; rol: string }>;
 }
 
 export async function getSubtareas(taskId: string): Promise<Subtarea[]> {
@@ -187,6 +234,7 @@ async function uploadTaskEvidence(input: RecordTaskProgressInput): Promise<strin
 }
 
 async function dispatchTaskActivityNotifications(activity: TaskProgressActivity, projectId: string, actorId: string) {
+  if (!projectId || projectId === GENERAL_TASK_PROJECT_SENTINEL) return;
   try {
     const { data: groups } = await supabase
       .from('chat_grupos')
@@ -409,5 +457,44 @@ export async function registerMissingVillaGeofence(
   });
   if (error) throw error;
   return Boolean(data);
+}
+
+export async function getProjectTasks(projectId: string): Promise<TaskWithProject[]> {
+  const { data, error } = await supabase
+    .from('tareas')
+    .select('*, proyectos(*), profiles!tareas_asignado_a_fkey(nombre)')
+    .eq('proyecto_id', projectId)
+    .eq('es_general', false)
+    .order('created_at', { ascending: false });
+
+  if (error) throw error;
+  return (data ?? []).map(normalizeTaskProject) as TaskWithProject[];
+}
+
+export async function getProjectResources(projectId: string): Promise<ProyectoRecurso[]> {
+  const { data, error } = await supabase
+    .from('proyecto_recursos')
+    .select('*')
+    .eq('proyecto_id', projectId)
+    .order('orden', { ascending: true })
+    .order('created_at', { ascending: true });
+
+  if (error) throw error;
+  const rows = (data ?? []) as ProyectoRecurso[];
+  return Promise.all(
+    rows.map(async (row) => {
+      if (!row.archivo_path) return row;
+      const { data: signed, error: signError } = await supabase.storage
+        .from('project-resources')
+        .createSignedUrl(row.archivo_path, 3600);
+      if (signError) {
+        console.warn('Error signing project resource URL:', signError);
+      }
+      return {
+        ...row,
+        archivo_url: signed?.signedUrl ?? null,
+      };
+    }),
+  );
 }
 

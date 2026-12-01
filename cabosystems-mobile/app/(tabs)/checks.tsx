@@ -43,13 +43,14 @@ const CheckCard = React.memo(function CheckCard({
       </Pressable>
       <View style={styles.checkBody}>
         <View style={styles.checkHeading}>
-          <View style={[styles.typeIcon, isOut && styles.typeIconOut]}>
-            {isOut ? <LogOut size={16} color="#FFFFFF" /> : <LogIn size={16} color="#FFFFFF" />}
+          <View style={[styles.typeChip, isOut ? styles.typeChipOut : styles.typeChipIn]}>
+            {isOut ? <LogOut size={12} color="#334155" /> : <LogIn size={12} color="#EA580C" />}
+            <Text style={[styles.typeChipText, isOut ? styles.typeChipTextOut : styles.typeChipTextIn]}>
+              {isOut ? 'Check-out' : 'Check-in'}
+            </Text>
           </View>
-          <View style={{ flex: 1 }}>
-            <Text style={styles.checkType}>{isOut ? 'Check-out' : 'Check-in'}</Text>
-            <Text style={styles.checkTime}>{time}</Text>
-          </View>
+          <Text style={styles.checkTime}>{time}</Text>
+          <View style={{ flex: 1 }} />
           {hasCoords ? (
             <Pressable
               accessibilityRole="button"
@@ -58,7 +59,7 @@ const CheckCard = React.memo(function CheckCard({
               style={styles.mapPinButton}
               hitSlop={8}
             >
-              <MapPin size={16} color="#f78c26" />
+              <MapPin size={14} color="#f78c26" />
             </Pressable>
           ) : null}
         </View>
@@ -498,19 +499,14 @@ const styles = StyleSheet.create({
     marginBottom: 6,
   },
   filterBar: {
-    height: 38,
+    height: 42,
     flexDirection: 'row',
     alignItems: 'center',
-    borderRadius: 12,
+    borderRadius: 14,
     borderWidth: 1,
-    borderColor: 'rgba(52,62,72,0.12)',
+    borderColor: '#E2E8F0',
     backgroundColor: '#FFFFFF',
-    shadowColor: '#0F172A',
-    shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.05,
-    shadowRadius: 3,
-    elevation: 2,
-    paddingHorizontal: 4,
+    paddingHorizontal: 6,
   },
   filterDateGroup: {
     flexDirection: 'row',
@@ -670,52 +666,47 @@ const styles = StyleSheet.create({
   },
   technicianCard: {
     marginHorizontal: 14,
-    marginBottom: 8,
-    borderRadius: 14,
+    marginBottom: 10,
+    borderRadius: 16,
     borderWidth: 1,
-    borderColor: 'rgba(52,62,72,0.10)',
+    borderColor: '#E2E8F0',
     backgroundColor: '#FFFFFF',
     overflow: 'hidden',
-    shadowColor: '#000000',
-    shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.04,
-    shadowRadius: 2,
-    elevation: 2,
   },
   accordionHeader: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingHorizontal: 12,
-    paddingVertical: 10,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
     backgroundColor: '#FFFFFF',
   },
   avatar: {
-    width: 36,
-    height: 36,
+    width: 38,
+    height: 38,
     overflow: 'hidden',
-    borderRadius: 18,
+    borderRadius: 19,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: 'rgba(247,140,38,0.16)',
+    backgroundColor: '#FFF7ED',
   },
   avatarText: {
-    color: '#343e48',
+    color: '#EA580C',
     fontFamily: 'Outfit_700Bold',
-    fontSize: 12,
+    fontSize: 13,
   },
   personText: {
     flex: 1,
-    marginLeft: 10,
+    marginLeft: 12,
   },
   personName: {
-    color: '#1E293B',
-    fontFamily: 'Outfit_700Bold',
-    fontSize: 14,
+    color: '#0F172A',
+    fontFamily: 'Outfit_600SemiBold',
+    fontSize: 14.5,
   },
   personCount: {
-    color: 'rgba(52,62,72,0.65)',
+    color: '#64748B',
     fontFamily: 'Outfit_400Regular',
-    fontSize: 11,
+    fontSize: 12,
     marginTop: 1,
   },
   accordionChevron: {
@@ -724,12 +715,12 @@ const styles = StyleSheet.create({
     borderRadius: 14,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: 'rgba(52,62,72,0.05)',
+    backgroundColor: '#F1F5F9',
     marginLeft: 6,
   },
   accordionContent: {
     borderTopWidth: 1,
-    borderTopColor: 'rgba(52,62,72,0.08)',
+    borderTopColor: '#F1F5F9',
     paddingHorizontal: 12,
     paddingTop: 12,
     paddingBottom: 2,
@@ -738,18 +729,18 @@ const styles = StyleSheet.create({
   checkCard: {
     flexDirection: 'row',
     marginBottom: 10,
-    padding: 10,
+    padding: 12,
     borderRadius: 14,
     borderWidth: 1,
-    borderColor: 'rgba(52,62,72,0.10)',
+    borderColor: '#E2E8F0',
     backgroundColor: '#FFFFFF',
   },
   photoButton: {
-    width: 96,
-    height: 106,
+    width: 88,
+    height: 98,
     overflow: 'hidden',
     borderRadius: 12,
-    backgroundColor: 'rgba(52,62,72,0.07)',
+    backgroundColor: '#F1F5F9',
   },
   photo: {
     width: '100%',
@@ -764,44 +755,53 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 8,
   },
-  typeIcon: {
-    width: 32,
-    height: 32,
-    borderRadius: 10,
+  typeChip: {
+    flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: '#f78c26',
+    gap: 5,
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 999,
   },
-  typeIconOut: {
-    backgroundColor: '#343e48',
+  typeChipIn: {
+    backgroundColor: '#FFF7ED',
   },
-  checkType: {
-    color: '#000000',
-    fontFamily: 'Outfit_700Bold',
-    fontSize: 14,
+  typeChipOut: {
+    backgroundColor: '#F1F5F9',
+  },
+  typeChipText: {
+    fontFamily: 'Outfit_600SemiBold',
+    fontSize: 11.5,
+  },
+  typeChipTextIn: {
+    color: '#EA580C',
+  },
+  typeChipTextOut: {
+    color: '#334155',
   },
   checkTime: {
-    color: 'rgba(52,62,72,0.68)',
+    color: '#64748B',
     fontFamily: 'Outfit_500Medium',
     fontSize: 12,
   },
   villa: {
-    color: '#343e48',
-    fontFamily: 'Outfit_700Bold',
+    color: '#0F172A',
+    fontFamily: 'Outfit_600SemiBold',
     fontSize: 14,
     marginTop: 8,
   },
   development: {
-    color: 'rgba(52,62,72,0.68)',
+    color: '#64748B',
     fontFamily: 'Outfit_400Regular',
-    fontSize: 12,
+    fontSize: 12.5,
+    marginTop: 1,
   },
   comments: {
-    color: 'rgba(52,62,72,0.8)',
+    color: '#475569',
     fontFamily: 'Outfit_400Regular',
-    fontSize: 12,
-    lineHeight: 16,
-    marginTop: 4,
+    fontSize: 12.5,
+    lineHeight: 17,
+    marginTop: 5,
   },
   centerFull: {
     flex: 1,

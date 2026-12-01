@@ -73,20 +73,20 @@ export async function requestDesktopNotificationPermission(): Promise<Notificati
 export function showDesktopNotification(
   title: string,
   body: string,
-  onClick?: () => void
+  onClick?: () => void,
+  options?: { icon?: string | null; tag?: string }
 ): void {
   if (!('Notification' in window)) return;
 
   if (Notification.permission === 'granted') {
     try {
-      const options: any = {
+      const notificationOptions: NotificationOptions = {
         body,
-        icon: '/favicon-192x192.png',
+        icon: options?.icon || '/favicon-192x192.png',
         badge: '/favicon-32x32.png',
-        tag: 'cabosystems-chat-alert',
-        renotify: true,
+        tag: options?.tag || 'cabosystems-chat-alert',
       };
-      const notification = new Notification(title, options);
+      const notification = new Notification(title, notificationOptions);
 
       notification.onclick = () => {
         window.focus();
@@ -104,7 +104,7 @@ export function showDesktopNotification(
  */
 export function updateTabTitle(unreadCount: number): void {
   if (unreadCount > 0) {
-    document.title = `(${unreadCount}) 💬 Nuevo mensaje · CaboSystems`;
+    document.title = `(${unreadCount}) Nuevo mensaje · CaboSystems`;
   } else {
     document.title = originalTitle;
   }

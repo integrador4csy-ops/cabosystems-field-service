@@ -68,7 +68,7 @@ test('roles, task statuses and date locales follow the selected language', () =>
   const spanish = (key) => translateUiText(key, 'es');
   assert.equal(getRoleLabel('aux_instalacion', english), 'Installation assistant');
   assert.equal(getRoleLabel('aux_instalacion', spanish), 'Auxiliar Instalación');
-  assert.equal(getTaskStatusLabel('en_proceso', english), 'In progress');
+  assert.equal(getTaskStatusLabel('en_proceso', english), 'Doing');
   assert.equal(getTaskStatusLabel('en_proceso', spanish), 'En proceso');
   assert.equal(getLocale('en'), 'en-US');
   assert.equal(getLocale('es'), 'es-MX');

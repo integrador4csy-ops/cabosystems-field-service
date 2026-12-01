@@ -7,8 +7,8 @@ import { AgendaPalette as P } from '@/constants/Theme';
 const TIMES = Array.from({ length: 96 }, (_, index) => `${String(Math.floor(index / 4)).padStart(2, '0')}:${String(index % 4 * 15).padStart(2, '0')}`);
 const ROW_HEIGHT = 44;
 
-export function AgendaTimePicker({ label, value, disabled, locale, onChange }: {
-  label: string; value: string; disabled: boolean; locale: string; onChange: (value: string) => void;
+export function AgendaTimePicker({ label, value, disabled, locale, hideLabel = false, onChange }: {
+  label: string; value: string; disabled: boolean; locale: string; hideLabel?: boolean; onChange: (value: string) => void;
 }) {
   const button = useRef<ViewInstance>(null);
   const [anchor, setAnchor] = useState<{ x: number; y: number; width: number; height: number } | null>(null);
@@ -21,7 +21,7 @@ export function AgendaTimePicker({ label, value, disabled, locale, onChange }: {
   const top = anchor ? anchor.y + anchor.height + 4 : 0;
   const menuHeight = Math.max(ROW_HEIGHT, Math.min(ROW_HEIGHT * 5, height - top - insets.bottom - 12));
   return <View style={s.field}>
-    <Text style={s.label} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8}>{cleanLabel}</Text>
+    {!hideLabel && cleanLabel ? <Text style={s.label} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8}>{cleanLabel}</Text> : null}
     <Pressable ref={button} accessibilityRole="button" accessibilityLabel={`${cleanLabel}: ${value}`} accessibilityState={{ expanded: Boolean(anchor), disabled }} disabled={disabled}
       onPress={() => button.current?.measureInWindow((x, y, width, height) => setAnchor({ x, y, width, height }))} style={s.trigger}>
       <Text style={s.value} numberOfLines={1}>{value || '—'}</Text><ChevronDown size={12} color={P.slate} />

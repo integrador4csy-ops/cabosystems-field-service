@@ -48,8 +48,8 @@ serve(async (req) => {
       const testNotifications = allTokens.map((t) => ({
         to: t.expo_push_token,
         sound: 'default',
-        title: '🔔 Prueba CaboSystems',
-        body: '¡Las notificaciones push funcionan en tu celular!',
+        title: 'Prueba CaboSystems',
+        body: 'Las notificaciones push funcionan en tu celular.',
         data: { test: true },
         channelId: 'chat-messages',
         priority: 'high',
@@ -98,18 +98,19 @@ serve(async (req) => {
         .single(),
       supabaseAdmin
         .from('profiles')
-        .select('nombre')
+        .select('nombre, foto_url')
         .eq('id', remitenteId)
         .single(),
     ]);
 
-    // 2. Foto del grupo y estructura de conversación; el sistema conserva su icono de app.
+    // 2. Foto del grupo y del remitente; el sistema conserva su icono de app como badge.
     const presentationInput = {
       groupId: grupoId,
       messageId: mensajeId,
       groupName: groupRes.data?.nombre,
       groupPhotoUrl: groupRes.data?.foto_url,
       senderName: senderRes.data?.nombre,
+      senderPhotoUrl: senderRes.data?.foto_url,
       senderId: remitenteId,
       messageType: tipo,
       content: contenido,

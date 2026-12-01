@@ -1,7 +1,7 @@
 import { getRoleLabel } from '../../lib/uiTranslations';
 import { useTranslation } from '../../context/LanguageContext';
 import { useDialog } from '../ui/useDialog';
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { supabase } from '../../lib/supabase';
 import { RoleSelect } from '../ui/RoleSelect';
 import {
@@ -34,10 +34,41 @@ export const InviteUserModal: React.FC<InviteUserModalProps> = ({
   const [copiedLink, setCopiedLink] = useState(false);
   const [inviteError, setInviteError] = useState<string | null>(null);
   const [successBanner, setSuccessBanner] = useState<string | null>(null);
+  const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
+  /**
+   * El modal permanece montado aunque esté cerrado, así que el estado sobrevive
+   * a los ciclos abrir/cerrar. Al cerrar se limpia todo para que no reaparezca
+   * la invitación anterior en el siguiente uso.
+   */
+  const resetForm = () => {
+    if (copyTimerRef.current) { clearTimeout(copyTimerRef.current); copyTimerRef.current = null; }
+    setInviteEmail('');
+    setInviteRole('aux_instalacion');
+    setSendingInvite(false);
+    setGeneratedLink(null);
+    setGeneratedInvite(null);
+    setCopiedLink(false);
+    setInviteError(null);
+    setSuccessBanner(null);
+  };
 
+  /**
+   * Un solo punto de cierre: limpia la invitación anterior antes de avisar al
+   * padre. El modal permanece montado aunque esté cerrado, así que sin este
+   * reinicio el estado sobrevivía a los ciclos abrir/cerrar.
+   */
+  const handleClose = () => {
+    if (sendingInvite) return;
+    resetForm();
+    onClose();
+  };
 
-  const dialogRef = useDialog(isOpen, () => { if (!sendingInvite) onClose(); });
+  useEffect(() => () => {
+    if (copyTimerRef.current) { clearTimeout(copyTimerRef.current); copyTimerRef.current = null; }
+  }, []);
+
+  const dialogRef = useDialog(isOpen, handleClose);
   if (!isOpen) return null;
 
   const handleOpenEmailClient = (email: string, token: string, rol: string) => {
@@ -52,8 +83,9 @@ export const InviteUserModal: React.FC<InviteUserModalProps> = ({
 
   const handleCopy = (text: string) => {
     navigator.clipboard.writeText(text);
+    if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
     setCopiedLink(true);
-    setTimeout(() => setCopiedLink(false), 2500);
+    copyTimerRef.current = setTimeout(() => setCopiedLink(false), 2500);
   };
 
   const handleSendInvite = async (e: React.FormEvent) => {
@@ -147,7 +179,7 @@ export const InviteUserModal: React.FC<InviteUserModalProps> = ({
   };
 
   return (
-    <div className="admin-modal-backdrop" onClick={() => { if (!sendingInvite) onClose(); }}>
+    <div className="admin-modal-backdrop" onClick={handleClose}>
       <div
         ref={dialogRef} role="dialog" aria-modal="true" aria-label={t("Nueva invitación")} tabIndex={-1}
         className="minimal-modal admin-modal-card"
@@ -164,7 +196,7 @@ export const InviteUserModal: React.FC<InviteUserModalProps> = ({
                 {t("Emisión de credenciales y activación para equipo técnico CaboSystems")}</p>
             </div>
           </div>
-          <button type="button" onClick={onClose} disabled={sendingInvite} className="admin-modal-close" aria-label={t("Cerrar invitación")}><X size={18} /></button>
+          <button type="button" onClick={handleClose} disabled={sendingInvite} className="admin-modal-close" aria-label={t("Cerrar invitación")}><X size={18} /></button>
         </div>
 
         {/* Modal Body */}
@@ -218,7 +250,7 @@ export const InviteUserModal: React.FC<InviteUserModalProps> = ({
               <button
                 type="submit"
                 disabled={sendingInvite}
-                className="flex h-11 w-full items-center justify-center gap-2 rounded-lg bg-brand-500 hover:bg-brand-700 px-4 text-xs font-semibold text-white shadow-md transition-all transform  disabled:opacity-60 cursor-pointer"
+                className="flex h-10 w-full items-center justify-center gap-2 rounded-full bg-brand-500 hover:bg-brand-600 px-5 text-[13.5px] font-semibold text-white shadow-[0_2px_6px_rgba(247,140,38,0.28)] transition-all disabled:opacity-60 cursor-pointer"
               >
                 {sendingInvite ? (
                   <span className="flex items-center gap-2">

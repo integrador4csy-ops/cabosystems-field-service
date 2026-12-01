@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { CheckCircle2, Play, Clock, RotateCcw, Camera, ExternalLink } from 'lucide-react';
+import { CheckCircle2, Play, Clock, RotateCcw, Camera, ExternalLink, CornerDownRight } from 'lucide-react';
 import { supabase } from '../../lib/supabase';
 import { useTranslation } from '../../context/LanguageContext';
 import type { ChatMessage } from '../../types/chat';
@@ -72,7 +72,7 @@ export const ChatSystemMessage: React.FC<ChatSystemMessageProps> = ({
   if (!taskTitle && !subtaskTitle && !meta?.task_id) {
     return (
       <div id={`chat-message-${message.id}`} className="my-2 flex w-full justify-center px-4">
-        <div className="rounded-full bg-slate-100 border border-slate-200/70 px-3.5 py-1 text-center text-xs text-slate-500 shadow-2xs">
+        <div className="rounded-full bg-slate-100 px-3.5 py-1 text-center text-xs text-slate-500">
           {message.contenido}
         </div>
       </div>
@@ -80,19 +80,20 @@ export const ChatSystemMessage: React.FC<ChatSystemMessageProps> = ({
   }
 
   const getActionBadge = () => {
+    const isPhase = meta?.action === 'fase';
     const isSubtask = meta?.action === 'subtarea' || Boolean(subtaskTitle);
     if (isSubtask) {
       if (meta?.siguiente === 'false') {
         return (
-          <span className="inline-flex items-center gap-1 rounded-md bg-amber-50 border border-amber-200 px-1.5 py-0.5 text-[10px] font-medium text-amber-700">
-            <RotateCcw size={11} />
+          <span className="inline-flex items-center gap-1.5 rounded-full bg-amber-50 px-2.5 py-0.5 text-[11px] font-semibold text-amber-700">
+            <RotateCcw size={11.5} />
             {t('Subtarea reabierta')}
           </span>
         );
       }
       return (
-        <span className="inline-flex items-center gap-1 rounded-md bg-emerald-50 border border-emerald-200 px-1.5 py-0.5 text-[10px] font-medium text-emerald-700">
-          <CheckCircle2 size={11} />
+        <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-700">
+          <CheckCircle2 size={12} />
           {t('Subtarea completada')}
         </span>
       );
@@ -100,119 +101,113 @@ export const ChatSystemMessage: React.FC<ChatSystemMessageProps> = ({
 
     if (meta?.siguiente === 'completada' || meta?.estado === 'completada') {
       return (
-        <span className="inline-flex items-center gap-1 rounded-md bg-emerald-50 border border-emerald-200 px-1.5 py-0.5 text-[10px] font-medium text-emerald-700">
-          <CheckCircle2 size={11} />
-          {t('Completada')}
+        <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-700">
+          <CheckCircle2 size={12} />
+          {isPhase ? (locale.startsWith('en') ? 'Phase completed' : 'Fase completada') : t('Completada')}
         </span>
       );
     }
     if (meta?.siguiente === 'en_proceso' || meta?.estado === 'en_proceso') {
       return (
-        <span className="inline-flex items-center gap-1 rounded-md bg-orange-50 border border-orange-200 px-1.5 py-0.5 text-[10px] font-medium text-brand-700">
+        <span className="inline-flex items-center gap-1.5 rounded-full bg-orange-50 px-2.5 py-0.5 text-[11px] font-semibold text-brand-700">
           <Play size={10} className="fill-brand-600" />
           {t('En Proceso')}
         </span>
       );
     }
     return (
-      <span className="inline-flex items-center gap-1 rounded-md bg-slate-100 border border-slate-200 px-1.5 py-0.5 text-[10px] font-medium text-slate-600">
-        <Clock size={11} />
+      <span className="inline-flex items-center gap-1.5 rounded-full bg-slate-100 px-2.5 py-0.5 text-[11px] font-semibold text-slate-600">
+        <Clock size={12} />
         {t('Pendiente')}
       </span>
     );
   };
 
-  const villaLabel = meta?.villa ? `${meta.desarrollo ? `${meta.desarrollo} · ` : ''}${meta.villa}` : null;
   const dateFormatted = new Date(message.created_at).toLocaleDateString(locale, {
     day: 'numeric',
     month: 'short',
   });
+  const cleanComment = meta?.comentario ? meta.comentario.replace(/^[“"']+|[”"']+$/g, '').trim() : null;
 
   return (
-    <div
-      id={`chat-message-${message.id}`}
-      className="my-3 flex w-full justify-center px-4"
-    >
-      <div className="w-full max-w-md rounded-xl border border-slate-200/90 bg-slate-50/80 p-3 shadow-2xs transition-all hover:bg-slate-50 hover:border-slate-300">
-        {/* Top row: Stage / Task title, Action Badge, Time */}
-        <div className="flex items-start justify-between gap-2">
-          <div className="min-w-0 flex-1">
-            <div className="flex items-center gap-1.5 flex-wrap">
-              <h5 className="font-semibold text-slate-800 text-xs truncate">
-                {taskTitle || t('Tarea')}
-              </h5>
-              {getActionBadge()}
-            </div>
-            {subtaskTitle ? (
-              <p className="mt-0.5 text-[11px] font-medium text-slate-500 truncate">
-                {subtaskTitle}
-              </p>
-            ) : null}
-          </div>
-          <time className="shrink-0 text-[10px] text-slate-400" dateTime={message.created_at}>
+    <div id={`chat-message-${message.id}`} className="my-2.5 flex w-full justify-center px-4">
+      <div className="w-full max-w-md rounded-2xl border border-slate-200 bg-white px-4 py-3 transition-colors hover:border-slate-300">
+        {/* Top row: Google-style pill status & time */}
+        <div className="flex items-center justify-between gap-2">
+          {getActionBadge()}
+          <time className="shrink-0 text-[11px] text-slate-400" dateTime={message.created_at}>
             {timeFormatted}
           </time>
         </div>
 
-        {/* Author, date and villa */}
-        <div className="mt-1 flex items-center gap-1.5 text-[10.5px] text-slate-400">
-          <span className="font-medium text-slate-600">{actorName || t('Colaborador')}</span>
-          <span>·</span>
-          <span>{dateFormatted}</span>
-          {villaLabel ? (
-            <>
-              <span>·</span>
-              <span className="rounded bg-white border border-slate-200/80 px-1.5 py-0.2 text-[10px] font-medium text-slate-600 shadow-2xs">
-                {villaLabel}
-              </span>
-            </>
+        {/* Title & Subtask */}
+        <div className="mt-2 space-y-1">
+          <h5 className="text-[14px] font-semibold leading-snug text-slate-900 truncate">
+            {taskTitle || t('Tarea')}
+          </h5>
+          {subtaskTitle ? (
+            <p className="flex items-start gap-1.5 text-[12.5px] font-medium text-slate-600">
+              <CornerDownRight size={13} className="mt-0.5 shrink-0 text-slate-400" />
+              <span className="min-w-0 truncate">{subtaskTitle}</span>
+            </p>
           ) : null}
         </div>
 
-        {/* Optional Comment */}
-        {meta?.comentario ? (
-          <blockquote className="mt-1.5 rounded-md border-l-2 border-brand-400 bg-white/90 px-2.5 py-1 text-[11px] italic text-slate-600">
-            {meta.comentario.replace(/^[“"']+|[”"']+$/g, '').trim()}
-          </blockquote>
+        {/* Assignee & date stacked */}
+        <div className="mt-1.5 space-y-0.5">
+          <p className="truncate text-[11.5px] font-medium text-slate-600">
+            {actorName || t('Colaborador')}
+          </p>
+          <time className="block text-[11px] text-slate-400" dateTime={message.created_at}>
+            {dateFormatted}
+          </time>
+        </div>
+
+        {/* Optional Comment (clean neutral surface) */}
+        {cleanComment ? (
+          <p className="mt-2 rounded-xl bg-slate-50 px-3 py-2 text-[12px] leading-relaxed text-slate-700">
+            {cleanComment}
+          </p>
         ) : null}
 
-        {/* Optional Evidence Photo */}
-        {evidenceUrl ? (
-          <button
-            type="button"
-            onClick={() => onImageClick?.(evidenceUrl, taskTitle || message.contenido)}
-            className="mt-2 flex items-center gap-2 rounded-lg border border-slate-200 bg-white p-1 text-left transition-all hover:border-brand-400 hover:shadow-2xs cursor-pointer"
-          >
-            <img
-              src={evidenceUrl}
-              alt={t('Evidencia')}
-              className="h-10 w-10 rounded-md object-cover"
-              loading="lazy"
-            />
-            <div className="min-w-0 flex-1 pr-1">
-              <span className="flex items-center gap-1 text-[10.5px] font-medium text-brand-600">
-                <Camera size={11} />
-                {t('Ver foto de evidencia')}
-              </span>
-            </div>
-          </button>
-        ) : null}
+        {/* Optional Evidence Photo & View task */}
+        {evidenceUrl || meta?.task_id ? (
+          <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2">
+            {evidenceUrl ? (
+              <button
+                type="button"
+                onClick={() => onImageClick?.(evidenceUrl, taskTitle || message.contenido)}
+                className="flex min-w-0 flex-1 items-center gap-2.5 rounded-xl border border-slate-200 bg-slate-50/70 p-1.5 pr-3 text-left transition-colors hover:bg-slate-100 cursor-pointer"
+              >
+                <img
+                  src={evidenceUrl}
+                  alt={t('Evidencia')}
+                  className="h-9 w-9 shrink-0 rounded-lg object-cover"
+                  loading="lazy"
+                />
+                <span className="flex items-center gap-1.5 truncate text-xs font-semibold text-brand-600">
+                  <Camera size={13} className="shrink-0" />
+                  <span className="truncate">{t('Ver foto de evidencia')}</span>
+                </span>
+              </button>
+            ) : (
+              <span />
+            )}
 
-        {/* View task link button */}
-        {meta?.task_id ? (
-          <div className="mt-2 flex items-center justify-end">
-            <button
-              type="button"
-              onClick={() => {
-                setTaskSearchQuery('');
-                setTargetTaskId(meta.task_id!);
-                setActiveItem('proyectos');
-              }}
-              className="inline-flex items-center gap-1 rounded-md border border-slate-200/80 bg-white px-2 py-0.5 text-[10.5px] font-medium text-brand-600 shadow-2xs hover:bg-orange-50 cursor-pointer"
-            >
-              <ExternalLink size={11} />
-              {t('Ver tarea')}
-            </button>
+            {meta?.task_id ? (
+              <button
+                type="button"
+                onClick={() => {
+                  setTaskSearchQuery('');
+                  setTargetTaskId(meta.task_id!);
+                  setActiveItem('proyectos');
+                }}
+                className="inline-flex shrink-0 items-center gap-1 rounded-full px-2.5 py-1 text-xs font-semibold text-brand-600 transition-colors hover:bg-orange-50 cursor-pointer"
+              >
+                <span>{t('Ver tarea')}</span>
+                <ExternalLink size={12} />
+              </button>
+            ) : null}
           </div>
         ) : null}
       </div>

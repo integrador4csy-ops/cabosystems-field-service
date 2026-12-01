@@ -2,8 +2,9 @@ import { useSectionResources } from '../../context/SectionResources';
 import { teamInvitations } from '../../lib/teamSnapshot';
 import { getRoleLabel } from '../../lib/uiTranslations';
 import { useTranslation } from '../../context/LanguageContext';
+import { useSidebar } from '../../context/SidebarContext';
 import { useDialog } from '../ui/useDialog';
-import React, { useState, useEffect, useCallback, useRef } from 'react';
+import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { supabase } from '../../lib/supabase';
 import type { Invitacion } from '../../types/admin';
 import {
@@ -15,19 +16,25 @@ import {
   AlertCircle,
   AlertTriangle,
   RefreshCw,
+  UserPlus,
 } from 'lucide-react';
 import '../AdminUsersModal.css';
 
 interface InvitationsSectionProps {
   active: boolean;
   refreshVersion?: number;
+  onInviteClick?: () => void;
+  onCountChange?: (count: number) => void;
 }
 
 export const InvitationsSection: React.FC<InvitationsSectionProps> = ({
   active,
   refreshVersion = 0,
+  onInviteClick,
+  onCountChange,
 }) => {
   const { t, locale } = useTranslation();
+  const { teamSearchQuery } = useSidebar();
   const resources = useSectionResources();
   const cached = resources.queries.read<Invitacion[]>('invitations');
   const [invitaciones, setInvitaciones] = useState<Invitacion[]>(cached || []);
@@ -57,11 +64,24 @@ export const InvitationsSection: React.FC<InvitationsSectionProps> = ({
   });
   const [confirmLoading, setConfirmLoading] = useState(false);
 
+  useEffect(() => {
+    if (cached) {
+      const pending = cached.filter((inv) => inv.estado === 'pendiente');
+      onCountChange?.(pending.length);
+    }
+  }, []);
+
   const loadData = useCallback(async (force = true) => {
     if (!hasLoaded.current) setLoading(true);
     try {
       const data = await resources.queries.load('invitations', teamInvitations, force);
-      if (data) { setInvitaciones(data as Invitacion[]); hasLoaded.current = true; }
+      if (data) {
+        const list = data as Invitacion[];
+        setInvitaciones(list);
+        hasLoaded.current = true;
+        const pendingCount = list.filter((i) => i.estado === 'pendiente').length;
+        onCountChange?.(pendingCount);
+      }
     } catch (e: any) {
       console.error('Error fetching invitations:', e);
       setGlobalBanner({
@@ -72,7 +92,7 @@ export const InvitationsSection: React.FC<InvitationsSectionProps> = ({
       setLoading(false);
       resources.markReady();
     }
-  }, [t, resources]);
+  }, [t, resources, onCountChange]);
 
   useEffect(() => {
     if (active) {
@@ -84,7 +104,17 @@ export const InvitationsSection: React.FC<InvitationsSectionProps> = ({
     }
   }, [active, refreshVersion, loadData]);
 
-  const pendingInvitations = invitaciones.filter((inv) => inv.estado === 'pendiente');
+  const pendingInvitations = useMemo(() => {
+    const pending = invitaciones.filter((inv) => inv.estado === 'pendiente');
+    const q = teamSearchQuery.toLowerCase().trim();
+    if (!q) return pending;
+    return pending.filter(
+      (inv) =>
+        (inv.email || '').toLowerCase().includes(q) ||
+        (inv.rol || '').toLowerCase().includes(q)
+    );
+  }, [invitaciones, teamSearchQuery]);
+
   const confirmDialogRef = useDialog(confirmModal.isOpen, () => { if (!confirmLoading) setConfirmModal((previous) => ({ ...previous, isOpen: false })); });
 
 
@@ -96,7 +126,19 @@ export const InvitationsSection: React.FC<InvitationsSectionProps> = ({
         body: { email: inv.email, rol: inv.rol, token: inv.token, resendOnly: true },
       });
 
-      if (fnErr) throw new Error(fnErr.message);
+      if (fnErr) {
+        let detailedMessage = fnErr.message;
+        try {
+          const ctx = (fnErr as { context?: Response }).context;
+          if (ctx && typeof ctx.json === 'function') {
+            const body = await ctx.json();
+            if (body?.error) detailedMessage = String(body.error);
+          }
+        } catch {
+          // ignore parse failure
+        }
+        throw new Error(detailedMessage);
+      }
 
       setGlobalBanner({
         type: 'success',
@@ -144,7 +186,11 @@ export const InvitationsSection: React.FC<InvitationsSectionProps> = ({
             if (directErr) throw new Error(rpcErr?.message || directErr.message);
           }
 
-          setInvitaciones((prev) => prev.filter((i) => i.id !== invite.id));
+          setInvitaciones((prev) => {
+            const next = prev.filter((i) => i.id !== invite.id);
+            onCountChange?.(next.filter((i) => i.estado === 'pendiente').length);
+            return next;
+          });
           setGlobalBanner({
             type: 'success',
             text: t("Invitación para {value0} cancelada y enlace invalidado.", { value0: invite.email }),
@@ -163,29 +209,33 @@ export const InvitationsSection: React.FC<InvitationsSectionProps> = ({
 
   return (
     <div className="team-section">
-      <div className="minimal-modal team-section-card" onClick={(e) => e.stopPropagation()}>
+      <div className="team-column-content" onClick={(e) => e.stopPropagation()}>
         {/* Header */}
-        <div className="admin-modal-header">
-          <div className="admin-modal-title-row">
+        <div className="team-column-header">
+          <div className="team-column-title-row">
+            <div className="team-column-icon-badge">
+              <Clock size={16} />
+            </div>
             <div>
-              <h2 className="admin-modal-title flex items-center gap-2">
-                <Clock size={20} className="text-slate-600" />
-                {t("Invitaciones Pendientes (")}{pendingInvitations.length})
+              <h2 className="team-column-title flex items-center gap-2">
+                <span>{t("Invitaciones Pendientes")}</span>
+                <span className="team-count-badge">{pendingInvitations.length}</span>
               </h2>
-              <p className="admin-modal-subtitle">
-                {t("Enlaces de acceso emitidos para nuevos colaboradores CaboSystems")}</p>
+              <p className="team-column-subtitle">
+                {t("Enlaces de acceso emitidos para nuevos colaboradores CaboSystems")}
+              </p>
             </div>
           </div>
-          <div className="flex items-center gap-2">
-            <button
-              className="refresh-btn"
-              onClick={() => void loadData()}
-              disabled={loading}
-              title={t("Recargar invitaciones")}
-            >
-              <RefreshCw size={14} className={loading ? 'spin' : ''} />
-            </button>
-          </div>
+          <button
+            type="button"
+            className="team-refresh-button"
+            onClick={() => void loadData()}
+            disabled={loading}
+            title={t("Recargar invitaciones")}
+            aria-label={t("Recargar invitaciones")}
+          >
+            <RefreshCw size={14} className={loading ? 'spin' : ''} />
+          </button>
         </div>
 
         {/* Modal Body */}
@@ -203,19 +253,36 @@ export const InvitationsSection: React.FC<InvitationsSectionProps> = ({
           <div className="admin-tab-pane">
             <div className="admin-users-table-wrapper" tabIndex={0} role="region" aria-label={t("Invitaciones pendientes; desplázate horizontalmente para ver todas las acciones")}>
               <table className="admin-users-table">
-                <thead className="sr-only">
+                <caption className="sr-only">{t("Invitaciones pendientes")}</caption>
+                <thead>
                   <tr>
-                    <th>{t("Correo Invitado")}</th>
-                    <th>{t("Fecha")}</th>
-                    <th>{t("Estatus")}</th>
-                    <th style={{ textAlign: 'right' }}>{t("Enlace / Acciones")}</th>
+                    <th scope="col" style={{ width: '34%' }}>{t("Correo Invitado")}</th>
+                    <th scope="col" style={{ width: '22%' }}>{t("Rol Asignado")}</th>
+                    <th scope="col" style={{ width: '16%' }}>{t("Fecha")}</th>
+                    <th scope="col" style={{ width: '12%' }}>{t("Estatus")}</th>
+                    <th scope="col" style={{ width: '16%', textAlign: 'right' }}>{t("Acciones")}</th>
                   </tr>
                 </thead>
                 <tbody>
                   {pendingInvitations.length === 0 ? (
                     <tr>
-                      <td colSpan={4} className="empty-table">
-                        {loading ? t("Cargando invitaciones...") : t("No hay invitaciones pendientes.")}
+                      <td colSpan={5} className="empty-table">
+                        <div className="flex flex-col items-center justify-center py-6 gap-2 text-center">
+                          <Clock size={28} className="text-slate-300" />
+                          <p className="text-sm font-medium text-slate-600">
+                            {loading ? t("Cargando invitaciones...") : t("No hay invitaciones pendientes.")}
+                          </p>
+                          {!loading && onInviteClick && (
+                            <button
+                              type="button"
+                              onClick={onInviteClick}
+                              className="mt-2 inline-flex items-center gap-1.5 rounded-lg border border-brand-200 bg-brand-50 px-3 py-1.5 text-xs font-semibold text-brand-700 hover:bg-brand-100 transition-colors"
+                            >
+                              <UserPlus size={14} aria-hidden="true" />
+                              {t("Invitar Colaborador")}
+                            </button>
+                          )}
+                        </div>
                       </td>
                     </tr>
                   ) : (
@@ -225,19 +292,19 @@ export const InvitationsSection: React.FC<InvitationsSectionProps> = ({
                       return (
                         <tr key={inv.id}>
                           <td>
-                            <div className="flex flex-col gap-1">
-                              <div className="invite-email-cell">
-                                <Mail size={14} color="currentColor" />
-                                <strong>{inv.email}</strong>
+                            <div className="invite-email-cell">
+                              <div className="invite-email-icon">
+                                <Mail size={14} />
                               </div>
-                              <div className="pl-5">
-                                <span className="role-tag">{getRoleLabel(inv.rol, t)}</span>
-                              </div>
+                              <span className="user-email-text">{inv.email}</span>
                             </div>
                           </td>
                           <td>
+                            <span className="role-tag">{getRoleLabel(inv.rol, t)}</span>
+                          </td>
+                          <td>
                             <span className="date-tag">
-                              {new Date(inv.created_at).toLocaleDateString(locale)}
+                              {new Date(inv.created_at).toLocaleDateString(locale, { year: 'numeric', month: 'short', day: 'numeric' })}
                             </span>
                           </td>
                           <td>

@@ -8,7 +8,7 @@ import { AgendaDateTimeField } from '../agenda/AgendaDateTimeField';
 
 export const AuthSplitScreen: React.FC = () => {
   const { t, locale } = useTranslation();
-  const { login } = useAdminAuth();
+  const { login, authErrorMessage, setAuthErrorMessage } = useAdminAuth();
 
   // Mode: login or register
   const [authMode, setAuthMode] = useState<'login' | 'register'>('login');
@@ -91,6 +91,13 @@ export const AuthSplitScreen: React.FC = () => {
     }
   }, [validateToken]);
 
+  // Sync auth error message if user was suspended or session was terminated
+  useEffect(() => {
+    if (authErrorMessage) {
+      setErrorMsg(authErrorMessage);
+    }
+  }, [authErrorMessage]);
+
   const handleLoginSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!email.trim() || !password.trim()) {
@@ -101,6 +108,7 @@ export const AuthSplitScreen: React.FC = () => {
     try {
       setLoading(true);
       setErrorMsg(null);
+      setAuthErrorMessage(null);
       setSuccessBanner(null);
       const res = await login(email, password);
       if (!res.success) {
@@ -264,9 +272,11 @@ export const AuthSplitScreen: React.FC = () => {
                       type="button"
                       onClick={() => setShowPassword(!showPassword)}
                       className="absolute right-0.5 top-1/2 -translate-y-1/2 flex h-11 w-11 items-center justify-center rounded-lg text-gray-500 hover:text-gray-800 focus-visible:outline-2 focus-visible:outline-brand-500 transition-colors cursor-pointer"
+                      aria-label={showPassword ? t("Ocultar contraseña") : t("Ver contraseña")}
+                      aria-pressed={showPassword}
                       title={showPassword ? t("Ocultar contraseña") : t("Ver contraseña")}
                     >
-                      {showPassword ? <EyeOff size={16} /> : <Eye size={16} />}
+                      {showPassword ? <EyeOff size={16} aria-hidden="true" /> : <Eye size={16} aria-hidden="true" />}
                     </button>
                   </div>
                 </div>
@@ -360,6 +370,7 @@ export const AuthSplitScreen: React.FC = () => {
                         <input
                           id="reg-name"
                           type="text"
+                          autoComplete="name"
                           required
                           value={regFullName}
                           onChange={(e) => setRegFullName(e.target.value)}
@@ -375,6 +386,7 @@ export const AuthSplitScreen: React.FC = () => {
                         {t("Fecha de nacimiento (Cumpleaños)")}<span className="text-red-500">*</span>
                       </label>
                       <AgendaDateTimeField
+                        id="reg-birthdate"
                         type="date"
                         required
                         min="1900-01-01"
@@ -395,6 +407,7 @@ export const AuthSplitScreen: React.FC = () => {
                         <input
                           id="reg-password"
                           type={showRegPassword ? 'text' : 'password'}
+                          autoComplete="new-password"
                           required
                           minLength={6}
                           placeholder={t("Mínimo 6 caracteres")}
@@ -406,8 +419,11 @@ export const AuthSplitScreen: React.FC = () => {
                           type="button"
                           onClick={() => setShowRegPassword(!showRegPassword)}
                           className="absolute right-0.5 top-1/2 -translate-y-1/2 flex h-10 w-10 items-center justify-center rounded-lg text-gray-400 hover:text-gray-700 cursor-pointer"
+                          aria-label={showRegPassword ? t("Ocultar contraseña") : t("Ver contraseña")}
+                          aria-pressed={showRegPassword}
+                          title={showRegPassword ? t("Ocultar contraseña") : t("Ver contraseña")}
                         >
-                          {showRegPassword ? <EyeOff size={15} /> : <Eye size={15} />}
+                          {showRegPassword ? <EyeOff size={15} aria-hidden="true" /> : <Eye size={15} aria-hidden="true" />}
                         </button>
                       </div>
                     </div>
@@ -422,6 +438,7 @@ export const AuthSplitScreen: React.FC = () => {
                         <input
                           id="reg-confirm-password"
                           type={showRegPassword ? 'text' : 'password'}
+                          autoComplete="new-password"
                           required
                           minLength={6}
                           placeholder={t("Repite la contraseña")}

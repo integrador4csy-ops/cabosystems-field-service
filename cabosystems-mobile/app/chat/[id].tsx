@@ -1,18 +1,20 @@
 import { chatDayKey, chatDayLabel, useChatDayClock } from '@/lib/chatDay';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ViewInstance, TextInputInstance } from 'react-native';
-import { View, Text, StyleSheet, TextInput, Pressable, Modal, ActivityIndicator, KeyboardAvoidingView, Keyboard, Platform, Alert, BackHandler, useWindowDimensions } from 'react-native';
+import { View, Text, StyleSheet, TextInput, Pressable, Modal, ActivityIndicator, KeyboardAvoidingView, Keyboard, Platform, Alert, BackHandler, useWindowDimensions, DeviceEventEmitter, NativeModules, ScrollView } from 'react-native';
 import { afterTabPaint } from '@/lib/tabPreparation';
 import { FlashList, type FlashListRef } from '@shopify/flash-list';
 import { useLocalSearchParams, useRouter, useFocusEffect } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Image } from 'expo-image';
+import { BlurView } from 'expo-blur';
+import * as Location from 'expo-location';
 import { StatusBar } from 'expo-status-bar';
 import { useChatRecorder } from '@/lib/useChatRecorder';
 import { ChatAudioPlayer, audioTime } from '@/components/chat/ChatAudioPlayer';
-import { ArrowLeft, Info, Send, Camera, Paperclip, Keyboard as KeyboardIcon, Smile, X, Reply, Pin, PinOff, Copy, Trash2, MoreVertical, ChevronDown, Mic, Square } from 'lucide-react-native';
+import { ArrowLeft, Info, Send, Camera, Paperclip, Keyboard as KeyboardIcon, Smile, X, Reply, Pin, PinOff, Copy, Trash2, MoreVertical, ChevronDown, Mic, Square, BarChart2, FileText, Film } from 'lucide-react-native';
 import { ChatPalette as P } from '@/constants/Theme';
-import { captureImageSafe, captureVideoSafe, pickMediaSafe, pickDocumentSafe } from '@/lib/mediaPicker';
+import { captureImageSafe, captureVideoSafe, pickMediaManySafe, pickDocumentsSafe } from '@/lib/mediaPicker';
 import { useAuth } from '@/lib/auth';
 import { useTranslation } from '@/lib/i18n';
 import { CHAT_COPY } from '@/lib/chatCopy';
@@ -37,6 +39,25 @@ import { getCachedChatRoom, getCachedChatGroup, saveChatRoom, forgetChatRoom, lo
 
 const messageKey = (message: ChatMessage) => message.id;
 const messageType = (message: ChatMessage) => message.tipo;
+
+/** Adjunto listo para enviar: se acumula en el compositor hasta que el usuario lo manda. */
+type PendingAttachment = {
+  key: string;
+  tipo: 'imagen' | 'video' | 'archivo';
+  uri: string;
+  fileName?: string;
+  mimeType?: string;
+  fileSize?: number;
+  duration?: number;
+};
+
+const MAX_PENDING_ATTACHMENTS = 10;
+const MAX_ATTACHMENT_BYTES = 50 * 1024 * 1024;
+const newPendingKey = () => `pending_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+const formatAttachmentSize = (size?: number) => {
+  if (!size || size <= 0) return '';
+  return size > 1024 * 1024 ? `${(size / (1024 * 1024)).toFixed(1)} MB` : `${Math.max(1, Math.round(size / 1024))} KB`;
+};
 
 export default function ChatRoomScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -77,6 +98,10 @@ export default function ChatRoomScreen() {
   const [feedBounds, setFeedBounds] = useState<ChatRect | null>(null);
   const [fullImage, setFullImage] = useState<string | null>(null);
   const [attachMenuOpen, setAttachMenuOpen] = useState(false);
+  const [pending, setPending] = useState<PendingAttachment[]>([]);
+  const [pollModalOpen, setPollModalOpen] = useState(false);
+  const [pollQuestion, setPollQuestion] = useState('');
+  const [pollOptions, setPollOptions] = useState<string[]>(['', '']);
   const [activeVideo, setActiveVideo] = useState<{ url: string; title?: string } | null>(null);
   const [activeDocument, setActiveDocument] = useState<{ url: string; fileName?: string; fileSize?: number; mimeType?: string } | null>(null);
   const [highlighted, setHighlighted] = useState<string | null>(null);
@@ -182,7 +207,7 @@ export default function ChatRoomScreen() {
       if (!active) return;
       const cached = local ?? getCachedChatRoom(userId, id);
       setDataOwner(roomKey);
-      setLoading(!cached && !knownGroup); setGroup(cached?.group ?? knownGroup); setMessages(cached?.messages ?? []); setPins(cached?.pins ?? []); setText(''); setReplyTo(null); setSelectedId(null); setTools(null); setNotice(''); setMediaPanelOpen(false); setAttachMenuOpen(false); setActiveVideo(null);
+      setLoading(!cached && !knownGroup); setGroup(cached?.group ?? knownGroup); setMessages(cached?.messages ?? []); setPins(cached?.pins ?? []); setText(''); setReplyTo(null); setSelectedId(null); setTools(null); setNotice(''); setMediaPanelOpen(false); setAttachMenuOpen(false); setActiveVideo(null); setPending([]);
       afterTabPaint(() => {
         if (!active) return;
         void Promise.all([getChatGroupDetails(id, userId), refresh()]).then(async ([details, data]) => {
@@ -245,8 +270,43 @@ export default function ChatRoomScreen() {
   const reaction = useCallback(async (messageId: string, emoji: string) => {
     if (!userId) return;
     setTools(null); setSelectedId(null); setNotice('');
-    try { await toggleChatReaction(messageId, userId, emoji); await refresh(); } catch { setNotice(c.failed); }
-  }, [userId, refresh, c]);
+    const target = messagesRef.current.find((m) => m.id === messageId);
+    const hadReaction = Boolean(
+      target?.reacciones?.some((r) => r.profile_id === userId && r.emoji === emoji)
+    );
+    const applyOptimisticReaction = (remove: boolean) => {
+      setMessages((prev) =>
+        prev.map((m) => {
+          if (m.id !== messageId) return m;
+          const current = m.reacciones || [];
+          const next = remove
+            ? current.filter((r) => !(r.profile_id === userId && r.emoji === emoji))
+            : current.some((r) => r.profile_id === userId && r.emoji === emoji)
+              ? current
+              : [
+                  ...current,
+                  {
+                    id: `optimistic-${messageId}-${emoji}-${Date.now()}`,
+                    mensaje_id: messageId,
+                    profile_id: userId,
+                    emoji,
+                    created_at: new Date().toISOString(),
+                  },
+                ];
+          return { ...m, reacciones: next };
+        })
+      );
+    };
+
+    applyOptimisticReaction(hadReaction);
+    try {
+      await toggleChatReaction(messageId, userId, emoji);
+      await refresh();
+    } catch {
+      if (activeRoom.current === roomKey) applyOptimisticReaction(!hadReaction);
+      setNotice(c.failed);
+    }
+  }, [userId, roomKey, refresh, c]);
   const pin = useCallback(async (message: ChatMessage) => {
     setNotice('');
     try {
@@ -282,11 +342,12 @@ export default function ChatRoomScreen() {
     } catch { setNotice(c.missing); }
   }, [messages, id, userId, c, fail]);
 
-  const send = useCallback(async (tipo: ChatMessageType, mediaUri?: string, mediaMeta?: ChatMessage['media_meta']) => {
-    if (!id || !userId || sendLock.current || (tipo === 'texto' && (!text.trim() || textBlocked))) return;
+  const send = useCallback(async (tipo: ChatMessageType, mediaUri?: string, mediaMeta?: ChatMessage['media_meta'], overrideText?: string) => {
+    const rawText = overrideText ?? text;
+    if (!id || !userId || sendLock.current || (tipo === 'texto' && (!rawText.trim() || textBlocked))) return;
     notifyTyping(false); sendLock.current = true; setSending(true); setNotice('');
     const operation = ++sendSequence.current;
-    const content = tipo === 'texto' ? text.trim() : undefined;
+    const content = tipo === 'texto' ? rawText.trim() : undefined;
     try {
       const sent = await sendChatMessage({ grupo_id: id, remitente_id: userId, tipo, contenido: content, mediaUri, mediaMeta, reply_to_id: replyTo?.id });
       if (operation !== sendSequence.current || activeRoom.current !== roomKey) return;
@@ -295,7 +356,7 @@ export default function ChatRoomScreen() {
       const current = getCachedChatRoom(userId, id);
       if (current) saveChatRoom(userId, id, { ...current, group: { ...current.group, ultimo_mensaje: message }, messages: [...current.messages.filter(item => item.id !== message.id), message] });
       setMessages((prev) => prev.some((item) => item.id === sent.id) ? prev : [...prev, message]);
-      if (tipo === 'texto') { setText(''); setSelection({ start: 0, end: 0 }); }
+      if (tipo === 'texto' && !overrideText) { setText(''); setSelection({ start: 0, end: 0 }); }
       setReplyTo(null); setSelectedId(null);
       requestAnimationFrame(() => { listRef.current?.scrollToEnd({ animated: true }); });
       void refresh().catch(fail);
@@ -303,35 +364,188 @@ export default function ChatRoomScreen() {
     } catch { if (operation === sendSequence.current) setNotice(tipo === 'texto' ? c.sendFailed : c.failed); }
     finally { if (operation === sendSequence.current) { sendLock.current = false; setSending(false); } }
   }, [id, userId, text, textBlocked, replyTo, refresh, fail, c, notifyTyping]);
-  const capturePhoto = async () => { if (sending) return; try { const uri = await captureImageSafe({ quality: 0.8 }); if (uri) await send('imagen', uri); } catch { fail(); } };
+  /**
+   * Los adjuntos ya no se envían solos: se acumulan aquí y el usuario decide
+   * cuándo mandarlos, con o sin comentario.
+   */
+  const enqueue = useCallback((items: PendingAttachment[]) => {
+    if (!items.length) return;
+    const oversized = items.filter((item) => (item.fileSize || 0) > MAX_ATTACHMENT_BYTES);
+    if (oversized.length) {
+      setNotice(language === 'en' ? 'Choose files smaller than 50 MB.' : 'Elige archivos menores de 50 MB.');
+    }
+    const usable = items.filter((item) => (item.fileSize || 0) <= MAX_ATTACHMENT_BYTES);
+    if (!usable.length) return;
+    const room = MAX_PENDING_ATTACHMENTS - pending.length;
+    if (room <= 0) {
+      setNotice(language === 'en' ? `You can attach up to ${MAX_PENDING_ATTACHMENTS} files.` : `Puedes adjuntar hasta ${MAX_PENDING_ATTACHMENTS} archivos.`);
+      return;
+    }
+    const accepted = usable.slice(0, room);
+    if (accepted.length < usable.length) {
+      setNotice(language === 'en' ? `Only ${MAX_PENDING_ATTACHMENTS} files per message.` : `Máximo ${MAX_PENDING_ATTACHMENTS} archivos por mensaje.`);
+    }
+    setPending((prev) => {
+      const remaining = MAX_PENDING_ATTACHMENTS - prev.length;
+      return remaining <= 0 ? prev : [...prev, ...accepted.slice(0, remaining)];
+    });
+  }, [pending.length, language]);
+
+  const capturePhoto = async () => {
+    if (sending) return;
+    try {
+      const uri = await captureImageSafe({ quality: 0.8 });
+      if (uri) enqueue([{ key: newPendingKey(), tipo: 'imagen', uri, mimeType: 'image/jpeg', fileName: `foto_${Date.now()}.jpg` }]);
+    } catch { fail(); }
+  };
+  const sendPastedImageRef = useRef<(uri: string, mimeType?: string) => void>(() => {});
+  sendPastedImageRef.current = (uri: string, mimeType?: string) => {
+    if (sending) return;
+    enqueue([{ key: newPendingKey(), tipo: 'imagen', uri, mimeType: mimeType || 'image/jpeg', fileName: `pegado_${Date.now()}.${(mimeType || 'image/jpeg').includes('png') ? 'png' : (mimeType || '').includes('webp') ? 'webp' : 'jpg'}` }]);
+  };
+  useEffect(() => {
+    if (Platform.OS !== 'android') return;
+    const sub = DeviceEventEmitter.addListener('onChatImagePasted', (payload?: { uri?: string; mimeType?: string }) => {
+      if (payload?.uri) sendPastedImageRef.current(payload.uri, payload.mimeType);
+    });
+    return () => sub.remove();
+  }, []);
   const recordVideo = async () => {
     if (sending) return;
     try {
       const result = await captureVideoSafe({ maxDuration: 120, quality: 0.85 });
-      if (result) await send('video', result.uri, { duration: result.duration, width: result.width, height: result.height, fileSize: result.fileSize, fileName: result.fileName, mimeType: result.mimeType });
+      if (result) enqueue([{ key: newPendingKey(), tipo: 'video', uri: result.uri, duration: result.duration, fileSize: result.fileSize, fileName: result.fileName, mimeType: result.mimeType }]);
     } catch { fail(); }
   };
   const pickMedia = async () => {
     if (sending) return;
     try {
-      const result = await pickMediaSafe({ mediaTypes: 'all', quality: 0.85 });
-      if (result) await send(result.type, result.uri, { duration: result.duration, width: result.width, height: result.height, fileSize: result.fileSize, fileName: result.fileName, mimeType: result.mimeType });
+      const results = await pickMediaManySafe({ mediaTypes: 'all', quality: 0.85, selectionLimit: MAX_PENDING_ATTACHMENTS });
+      if (results.length) enqueue(results.map((result) => ({ key: newPendingKey(), tipo: result.type, uri: result.uri, duration: result.duration, fileSize: result.fileSize, fileName: result.fileName, mimeType: result.mimeType })));
     } catch { fail(); }
   };
   const document = async () => {
     if (sending) return;
     try {
-      const file = await pickDocumentSafe({ type: ['*/*'] });
-      if (!file || activeRoom.current !== roomKey) return;
-      if ((file.size || 0) > 50 * 1024 * 1024) { setNotice(language === 'en' ? 'Choose a file smaller than 50 MB.' : 'Elige un archivo menor de 50 MB.'); return; }
-      await send('archivo', file.uri, { fileName: file.name, fileSize: file.size, mimeType: file.mimeType || 'application/octet-stream' });
+      const files = await pickDocumentsSafe({ type: ['*/*'], selectionLimit: MAX_PENDING_ATTACHMENTS });
+      if (!files.length || activeRoom.current !== roomKey) return;
+      enqueue(files.map((file) => ({ key: newPendingKey(), tipo: 'archivo' as const, uri: file.uri, fileName: file.name, fileSize: file.size, mimeType: file.mimeType || 'application/octet-stream' })));
     } catch { fail(); }
   };
+
+  /**
+   * Envía todos los adjuntos pendientes en orden. El comentario va como pie
+   * de la primera foto/video; si solo hay documentos, se manda como texto
+   * aparte para que no se pierda (la burbuja de archivo no muestra contenido).
+   */
+  const sendPending = useCallback(async () => {
+    if (!id || !userId || sendLock.current || sending) return;
+    const caption = text.trim();
+    if (!pending.length) {
+      if (caption && !textBlocked) await send('texto');
+      return;
+    }
+
+    notifyTyping(false); sendLock.current = true; setSending(true); setNotice('');
+    const operation = ++sendSequence.current;
+    const batch = pending;
+    const captionIndex = textBlocked ? -1 : batch.findIndex((item) => item.tipo !== 'archivo');
+    const captionInline = Boolean(caption) && captionIndex >= 0;
+    const captionAsText = Boolean(caption) && !textBlocked && captionIndex < 0;
+    let replyId = replyTo?.id ?? null;
+    let textSent = false;
+    let captionDelivered = false;
+    let notified = false;
+    const unsent: PendingAttachment[] = [];
+
+    const appendSent = (sent: ChatMessage, reply: ChatMessage | null) => {
+      const message = { ...sent, reply, reacciones: [] };
+      const current = getCachedChatRoom(userId, id);
+      if (current) saveChatRoom(userId, id, { ...current, group: { ...current.group, ultimo_mensaje: message }, messages: [...current.messages.filter(item => item.id !== message.id), message] });
+      setMessages((prev) => prev.some((item) => item.id === sent.id) ? prev : [...prev, message]);
+    };
+
+    try {
+      if (captionAsText) {
+        const sent = await sendChatMessage({ grupo_id: id, remitente_id: userId, tipo: 'texto', contenido: caption, reply_to_id: replyId, silent: notified });
+        if (operation !== sendSequence.current || activeRoom.current !== roomKey) return;
+        appendSent(sent, replyId ? replyTo : null);
+        textSent = true; notified = true; replyId = null;
+      }
+
+      for (let index = 0; index < batch.length; index += 1) {
+        const item = batch[index];
+        try {
+          const sent = await sendChatMessage({
+            grupo_id: id,
+            remitente_id: userId,
+            tipo: item.tipo,
+            contenido: captionInline && index === captionIndex ? caption : undefined,
+            mediaUri: item.uri,
+            mediaMeta: { fileName: item.fileName, fileSize: item.fileSize, mimeType: item.mimeType, duration: item.duration },
+            reply_to_id: replyId,
+            silent: notified,
+          });
+          if (operation !== sendSequence.current || activeRoom.current !== roomKey) return;
+          appendSent(sent, replyId ? replyTo : null);
+          if (index === captionIndex) captionDelivered = true;
+          notified = true;
+          replyId = null;
+        } catch (error) {
+          unsent.push(item, ...batch.slice(index + 1));
+          throw error;
+        }
+      }
+
+      if (textSent || captionDelivered) { setText(''); setSelection({ start: 0, end: 0 }); }
+      setReplyTo(null); setSelectedId(null);
+      setPending([]);
+      requestAnimationFrame(() => { listRef.current?.scrollToEnd({ animated: true }); });
+      void refresh().catch(fail);
+    } catch {
+      if (operation === sendSequence.current) {
+        setNotice(c.failed);
+        setPending(unsent);
+        if (textSent || captionDelivered) { setText(''); setSelection({ start: 0, end: 0 }); }
+      }
+    } finally {
+      if (operation === sendSequence.current) { sendLock.current = false; setSending(false); }
+    }
+  }, [id, userId, text, textBlocked, pending, replyTo, roomKey, refresh, fail, c, notifyTyping, send]);
   const toggleAttachMenu = () => {
     Keyboard.dismiss();
     setSelectedId(null);
     setMediaPanelOpen(false);
     setAttachMenuOpen((prev) => !prev);
+  };
+  const shareLocation = async () => {
+    if (sending) return;
+    try {
+      const { status } = await Location.requestForegroundPermissionsAsync();
+      if (status !== 'granted') {
+        setNotice(language === 'en' ? 'Location permission denied.' : 'Permiso de ubicación denegado.');
+        return;
+      }
+      const pos = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced });
+      const { latitude, longitude } = pos.coords;
+      const locLine = `https://maps.google.com/?q=${latitude},${longitude}`;
+      await send('texto', undefined, undefined, locLine);
+    } catch {
+      setNotice(language === 'en' ? 'Could not get location.' : 'No se pudo obtener la ubicación.');
+    }
+  };
+  const openPollModal = () => {
+    setPollQuestion('');
+    setPollOptions(['', '']);
+    setPollModalOpen(true);
+  };
+  const submitPoll = async () => {
+    const q = pollQuestion.trim();
+    const opts = pollOptions.map((o) => o.trim()).filter(Boolean);
+    if (!q || opts.length < 2 || sending) return;
+    const body = `📊 ${language === 'en' ? 'Poll' : 'Encuesta'}: ${q}\n` + opts.map((o) => `• ${o}`).join('\n');
+    setPollModalOpen(false);
+    await send('texto', undefined, undefined, body);
   };
   const openVideo = useCallback((url: string, _meta?: ChatMessage['media_meta'], title?: string) => {
     setActiveVideo({ url, title: title || group?.nombre || c.video });
@@ -346,6 +560,12 @@ export default function ChatRoomScreen() {
   const renderMessage = useCallback(({ item, index }: { item: ChatMessage; index: number }) => {
     const prev = messagesRef.current[index - 1];
     const showHeader = index === 0 || (prev && chatDayKey(prev.created_at) !== chatDayKey(item.created_at));
+    const startsSenderGroup =
+      index === 0 ||
+      showHeader ||
+      !prev ||
+      prev.remitente_id !== item.remitente_id ||
+      prev.tipo === 'sistema';
     return (
       <View>
         {showHeader ? (
@@ -358,6 +578,7 @@ export default function ChatRoomScreen() {
         <ChatMessageBubble
           message={item}
           userId={userId}
+          startsSenderGroup={startsSenderGroup}
           pinned={pinnedIds.has(item.id)}
           highlighted={highlighted === item.id}
           selected={selectedId === item.id}
@@ -377,6 +598,13 @@ export default function ChatRoomScreen() {
   const canUnpinSelected = !selectedPin || selectedPin.pinned_by === userId || admin;
   const toolMessage = tools?.kind === 'actions' ? tools.message : null;
   const toolPin = pins.find((item) => item.mensaje_id === toolMessage?.id);
+  const composerBottomPadding = mediaPanelOpen
+    ? 6
+    : Platform.OS === 'android'
+      ? insets.bottom > 24
+        ? insets.bottom
+        : Math.max(insets.bottom - 8, 8)
+      : Math.max(insets.bottom, 10);
 
   return <View ref={rootRef} collapsable={false} onLayout={measureBounds} style={styles.container}>
     <View style={[styles.header, { paddingTop: insets.top }]}>
@@ -408,19 +636,68 @@ export default function ChatRoomScreen() {
         maintainVisibleContentPosition={{ startRenderingFromBottom: true, autoscrollToBottomThreshold: 0.2 }} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag" contentContainerStyle={styles.feed} ListEmptyComponent={<Text style={styles.empty}>{c.emptyChat}</Text>} />}
       </View>
       <TypingIndicator names={typingNames} language={language} />
-      {replyTo ? <View style={styles.replyComposer}><View style={styles.flex}><ReplyPreview message={replyTo} userId={userId} /></View><Pressable accessibilityRole="button" accessibilityLabel={c.cancelReply} style={styles.iconButton} onPress={() => setReplyTo(null)}><X size={20} color={P.slate} /></Pressable></View> : null}
       {textBlocked ? <Text style={styles.restricted}>{c.restricted}</Text> : null}
-      {group ? <View style={[styles.inputArea, { paddingBottom: mediaPanelOpen ? 8 : Math.max(insets.bottom, Platform.OS === 'android' ? 24 : 12) }]}>
+      {group ? <View style={[styles.inputArea, { paddingBottom: composerBottomPadding }]}>
+        {pending.length > 0 ? (
+          <View style={styles.pendingTray}>
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled" contentContainerStyle={styles.pendingRow}>
+              {pending.map((item) => (
+                <View key={item.key} style={styles.pendingItem}>
+                  {item.tipo === 'archivo' ? (
+                    <View style={styles.pendingDoc}>
+                      <FileText size={16} color={P.slate} />
+                      <View style={styles.pendingDocText}>
+                        <Text numberOfLines={1} ellipsizeMode="middle" style={styles.pendingDocName}>{item.fileName || (language === 'en' ? 'Document' : 'Documento')}</Text>
+                        {item.fileSize ? <Text style={styles.pendingDocSize}>{formatAttachmentSize(item.fileSize)}</Text> : null}
+                      </View>
+                    </View>
+                  ) : item.tipo === 'imagen' ? (
+                    <Image source={{ uri: item.uri }} style={styles.pendingThumb} contentFit="cover" />
+                  ) : (
+                    <View style={[styles.pendingThumb, styles.pendingVideoThumb]}>
+                      <Film size={22} color={P.white} />
+                      {item.duration ? <Text style={styles.pendingVideoTime}>{audioTime(item.duration)}</Text> : null}
+                    </View>
+                  )}
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={language === 'en' ? 'Remove attachment' : 'Quitar adjunto'}
+                    disabled={sending}
+                    hitSlop={8}
+                    onPress={() => setPending((prev) => prev.filter((entry) => entry.key !== item.key))}
+                    style={styles.pendingRemove}
+                  >
+                    <X size={12} color={P.white} />
+                  </Pressable>
+                </View>
+              ))}
+            </ScrollView>
+          </View>
+        ) : null}
         {voice.recording || voice.draft ? <View style={styles.inputRow}>
-          <Pressable accessibilityRole="button" accessibilityLabel={c.cancelAudio} disabled={sending} style={styles.iconButton} onPress={() => void voice.cancel()}><Trash2 size={21} color={P.slate} /></Pressable>
-          <View style={styles.flex}>{voice.recording ? <Text accessibilityLiveRegion="polite" style={styles.recording}>{c.recording} {audioTime(voice.elapsed)}</Text> : voice.draft ? <ChatAudioPlayer uri={voice.draft.uri} duration={voice.draft.duration} label={c.audio} onError={fail} /> : null}</View>
+          <View style={styles.composerPill}>
+            <View style={styles.voicePillRow}>
+              <Pressable accessibilityRole="button" accessibilityLabel={c.cancelAudio} disabled={sending} style={styles.iconButton} onPress={() => void voice.cancel()}><Trash2 size={20} color={P.slate} /></Pressable>
+              <View style={styles.flex}>{voice.recording ? <Text accessibilityLiveRegion="polite" style={styles.recording}>{c.recording} {audioTime(voice.elapsed)}</Text> : voice.draft ? <ChatAudioPlayer uri={voice.draft.uri} duration={voice.draft.duration} label={c.audio} onError={fail} /> : null}</View>
+            </View>
+          </View>
           <Pressable accessibilityRole="button" accessibilityLabel={voice.recording ? c.stopAudio : c.sendAudio} disabled={sending} style={styles.send} onPress={() => { if (voice.recording) void voice.finish(); else if (voice.draft) void send('audio', voice.draft.uri, { duration: voice.draft.duration, mimeType: 'audio/mp4', fileName: 'nota-de-voz.m4a' }).then(sent => { if (sent) void voice.cancel(); }); }}>{sending ? <ActivityIndicator color={P.white} /> : voice.recording ? <Square size={18} color={P.white} /> : <Send size={19} color={P.white} />}</Pressable>
         </View> : <View style={styles.inputRow}>
-          <Pressable accessibilityRole="button" accessibilityLabel={mediaPanelOpen ? c.keyboard : c.mediaPicker} disabled={sending} style={styles.iconButton} onPress={() => { if (mediaPanelOpen) { setMediaPanelOpen(false); focusComposer(); } else { Keyboard.dismiss(); setSelectedId(null); setAttachMenuOpen(false); setMediaPanelOpen(true); } }}>{mediaPanelOpen ? <KeyboardIcon size={23} color={P.slate} /> : <Smile size={23} color={P.slate} />}</Pressable>
-          <TextInput ref={inputRef} accessibilityLabel={c.message} style={styles.input} placeholder={textBlocked ? c.restricted : c.placeholder} placeholderTextColor={P.muted} multiline editable={!textBlocked && !sending} value={text} onChangeText={(value) => { setText(value); notifyTyping(Boolean(value.trim())); }} onFocus={() => { setMediaPanelOpen(false); setAttachMenuOpen(false); }} selection={selection} onSelectionChange={(event) => setSelection(event.nativeEvent.selection)} />
-          <Pressable accessibilityRole="button" accessibilityLabel={c.attachments} disabled={sending} style={styles.attachmentIcon} onPress={toggleAttachMenu}><Paperclip size={20} color={attachMenuOpen ? P.accent : P.slate} /></Pressable>
-          <Pressable accessibilityRole="button" accessibilityLabel={c.camera} disabled={sending} style={styles.iconButton} onPress={() => void capturePhoto()}><Camera size={22} color={P.slate} /></Pressable>
-          <Pressable accessibilityRole="button" accessibilityLabel={text.trim() ? c.send : c.recordAudio} disabled={sending || voice.starting || (textBlocked && Boolean(text.trim()))} onPress={() => { if (text.trim()) void send('texto'); else { Keyboard.dismiss(); setMediaPanelOpen(false); setAttachMenuOpen(false); void voice.start(); } }} style={[styles.send, (sending || voice.starting) && styles.disabled]}>{sending || voice.starting ? <ActivityIndicator size="small" color={P.white} /> : text.trim() ? <Send size={19} color={P.white} /> : <Mic size={21} color={P.white} />}</Pressable>
+          <View style={styles.composerPill}>
+            {replyTo ? (
+              <View style={styles.replyInPill}>
+                <View style={styles.flex}><ReplyPreview message={replyTo} userId={userId} /></View>
+                <Pressable accessibilityRole="button" accessibilityLabel={c.cancelReply} style={styles.replyCloseBtn} hitSlop={8} onPress={() => setReplyTo(null)}><X size={16} color={P.slate} /></Pressable>
+              </View>
+            ) : null}
+            <View style={styles.inputPillRow}>
+              <Pressable accessibilityRole="button" accessibilityLabel={mediaPanelOpen ? c.keyboard : c.mediaPicker} disabled={sending} style={styles.iconButton} onPress={() => { if (mediaPanelOpen) { setMediaPanelOpen(false); focusComposer(); } else { Keyboard.dismiss(); setSelectedId(null); setAttachMenuOpen(false); setMediaPanelOpen(true); } }}>{mediaPanelOpen ? <KeyboardIcon size={22} color={P.slate} /> : <Smile size={22} color={P.slate} />}</Pressable>
+              <TextInput ref={inputRef} accessibilityLabel={c.message} style={styles.input} placeholder={textBlocked ? c.restricted : c.placeholder} placeholderTextColor={P.muted} multiline editable={!textBlocked && !sending} value={text} onChangeText={(value) => { setText(value); notifyTyping(Boolean(value.trim())); }} onFocus={() => { setMediaPanelOpen(false); setAttachMenuOpen(false); if (Platform.OS === 'android') setTimeout(() => { NativeModules.ImagePaste?.attachToFocusedInput?.(); }, 60); }} selection={selection} onSelectionChange={(event) => setSelection(event.nativeEvent.selection)} />
+              <Pressable accessibilityRole="button" accessibilityLabel={c.attachments} disabled={sending} style={styles.attachmentIcon} onPress={toggleAttachMenu}><Paperclip size={20} color={attachMenuOpen ? P.accent : P.slate} /></Pressable>
+              <Pressable accessibilityRole="button" accessibilityLabel={c.camera} disabled={sending} style={styles.iconButton} onPress={() => void capturePhoto()}><Camera size={21} color={P.slate} /></Pressable>
+            </View>
+          </View>
+          <Pressable accessibilityRole="button" accessibilityLabel={text.trim() || pending.length ? c.send : c.recordAudio} disabled={sending || voice.starting || (textBlocked && Boolean(text.trim()) && pending.length === 0)} onPress={() => { if (pending.length) { Keyboard.dismiss(); setMediaPanelOpen(false); setAttachMenuOpen(false); void sendPending(); } else if (text.trim()) void send('texto'); else { Keyboard.dismiss(); setMediaPanelOpen(false); setAttachMenuOpen(false); void voice.start(); } }} style={[styles.send, (sending || voice.starting) && styles.disabled]}>{sending || voice.starting ? <ActivityIndicator size="small" color={P.white} /> : text.trim() || pending.length ? <Send size={19} color={P.white} /> : <Mic size={21} color={P.white} />}</Pressable>
         </View>}
       </View> : null}
       {mediaPanelOpen && group ? <View pointerEvents="auto">
@@ -430,16 +707,77 @@ export default function ChatRoomScreen() {
     {selected && reactionAnchor?.id === selected.id && rootBounds && feedBounds && !tools ? <MessageReactions anchor={reactionAnchor} viewport={feedBounds} root={rootBounds} outgoing={selected.remitente_id === userId} onReact={(emoji) => { void reaction(selected.id, emoji); }} onMore={() => setTools({ kind: 'actions', message: selected, initialPanel: 'emoji' })} /> : null}
     {tools ? <ChatToolsModal key={tools.kind === 'actions' ? tools.message.id : 'composer'} target={tools} userId={userId} canDelete={Boolean(toolMessage && (toolMessage.remitente_id === userId || admin))} pinned={Boolean(toolPin)} canUnpin={!toolPin || toolPin.pinned_by === userId || admin}
       onClose={() => setTools(null)} onReply={() => { if (toolMessage) reply(toolMessage); }} onCopy={() => { if (toolMessage) void copy(toolMessage); }} onPin={() => { if (toolMessage) void pin(toolMessage); }} onDelete={() => toolMessage ? remove(toolMessage) : Promise.resolve()} onEmoji={chooseEmoji} /> : null}
-    <Modal visible={Boolean(fullImage)} transparent animationType="fade" onRequestClose={() => setFullImage(null)}><View style={[styles.lightbox, { paddingTop: insets.top }]}><Pressable accessibilityRole="button" accessibilityLabel={c.closeImage} onPress={() => setFullImage(null)} style={styles.lightboxClose}><X size={24} color={P.white} /></Pressable>{fullImage ? <Image source={{ uri: fullImage }} style={styles.lightboxImage} contentFit="contain" /> : null}</View></Modal>
+    <Modal visible={Boolean(fullImage)} transparent animationType="fade" onRequestClose={() => setFullImage(null)}><View style={styles.lightbox}><BlurView intensity={40} tint="dark" style={StyleSheet.absoluteFill} /><View style={styles.lightboxDim} />{fullImage ? <Image source={{ uri: fullImage }} style={styles.lightboxImage} contentFit="contain" /> : null}<Pressable accessibilityRole="button" accessibilityLabel={c.closeImage} onPress={() => setFullImage(null)} style={[styles.lightboxClose, { top: insets.top + 8 }]}><X size={24} color={P.white} /></Pressable></View></Modal>
     <ChatAttachmentMenu
       visible={attachMenuOpen}
       onClose={() => setAttachMenuOpen(false)}
-      onRecordVideo={() => void recordVideo()}
-      onTakePhoto={() => void capturePhoto()}
       onPickMedia={() => void pickMedia()}
+      onShareLocation={() => void shareLocation()}
+      onCreatePoll={openPollModal}
       onPickDocument={() => void document()}
-      bottomOffset={mediaPanelOpen ? 310 : Math.max(insets.bottom, 12) + 56}
+      bottomOffset={mediaPanelOpen ? 310 : composerBottomPadding + 52}
     />
+    <Modal visible={pollModalOpen} transparent animationType="fade" onRequestClose={() => setPollModalOpen(false)}>
+      <View style={styles.pollOverlay}>
+        <View style={styles.pollCard}>
+          <View style={styles.pollTopAccent} />
+          <View style={styles.pollBody}>
+            <View style={styles.pollHeader}>
+              <View style={styles.pollTitleRow}>
+                <BarChart2 size={18} color="#F78C26" />
+                <Text style={styles.pollTitle}>{language === 'en' ? 'New poll' : 'Nueva encuesta'}</Text>
+              </View>
+              <Pressable onPress={() => setPollModalOpen(false)} style={styles.iconButton}>
+                <X size={20} color={P.slate} />
+              </Pressable>
+            </View>
+            <TextInput
+              style={styles.pollQuestionInput}
+              placeholder={language === 'en' ? 'Question' : 'Pregunta'}
+              placeholderTextColor={P.muted}
+              value={pollQuestion}
+              onChangeText={setPollQuestion}
+            />
+            {pollOptions.map((opt, idx) => (
+              <View key={idx} style={styles.pollOptionRow}>
+                <View style={styles.pollRadioCircle} />
+                <TextInput
+                  style={styles.pollOptionInput}
+                  placeholder={`${language === 'en' ? 'Option' : 'Opción'} ${idx + 1}`}
+                  placeholderTextColor={P.muted}
+                  value={opt}
+                  onChangeText={(val) => setPollOptions((prev) => prev.map((v, i) => (i === idx ? val : v)))}
+                />
+              </View>
+            ))}
+            {pollOptions.length < 4 && (
+              <Pressable
+                onPress={() => setPollOptions((prev) => [...prev, ''])}
+                style={styles.pollAddBtn}
+              >
+                <View style={styles.pollRadioDashed} />
+                <Text style={styles.pollAddText}>{language === 'en' ? 'Add option' : 'Agregar opción'}</Text>
+              </Pressable>
+            )}
+            <View style={styles.pollActions}>
+              <Pressable onPress={() => setPollModalOpen(false)} style={styles.pollCancelBtn}>
+                <Text style={styles.pollCancelText}>{language === 'en' ? 'Cancel' : 'Cancelar'}</Text>
+              </Pressable>
+              <Pressable
+                onPress={() => void submitPoll()}
+                disabled={!pollQuestion.trim() || pollOptions.filter((o) => o.trim()).length < 2 || sending}
+                style={[
+                  styles.pollSubmitBtn,
+                  (!pollQuestion.trim() || pollOptions.filter((o) => o.trim()).length < 2 || sending) && styles.disabled,
+                ]}
+              >
+                <Text style={styles.pollSubmitText}>{language === 'en' ? 'Send' : 'Enviar'}</Text>
+              </Pressable>
+            </View>
+          </View>
+        </View>
+      </View>
+    </Modal>
     <ChatVideoPlayerModal
       visible={Boolean(activeVideo)}
       url={activeVideo?.url || null}
@@ -462,11 +800,41 @@ export default function ChatRoomScreen() {
 const styles = StyleSheet.create({
   recording: { fontFamily: 'Outfit_500Medium', fontSize: 14, color: P.ink, paddingVertical: 12 },
   closedMediaPanel: { height: 0, opacity: 0, overflow: 'hidden' },
-  attachmentIcon: { width: 36, height: 44, alignItems: 'center', justifyContent: 'center' },
+  attachmentIcon: { width: 34, height: 42, alignItems: 'center', justifyContent: 'center' },
+  pendingTray: { paddingTop: 2, paddingBottom: 2 },
+  pendingRow: { flexDirection: 'row', alignItems: 'flex-end', gap: 10, paddingHorizontal: 6, paddingTop: 8, paddingBottom: 2 },
+  pendingItem: { position: 'relative' },
+  pendingThumb: { width: 62, height: 62, borderRadius: 10, backgroundColor: 'rgba(52,62,72,0.12)' },
+  pendingVideoThumb: { alignItems: 'center', justifyContent: 'center', backgroundColor: P.slate },
+  pendingVideoTime: { position: 'absolute', bottom: 4, right: 6, fontFamily: 'Outfit_500Medium', fontSize: 10, color: P.white },
+  pendingDoc: { width: 170, height: 62, borderRadius: 10, borderWidth: 1, borderColor: 'rgba(52,62,72,0.2)', backgroundColor: P.white, paddingHorizontal: 10, paddingRight: 26, flexDirection: 'row', alignItems: 'center', gap: 8 },
+  pendingDocText: { flex: 1, minWidth: 0 },
+  pendingDocName: { fontFamily: 'Outfit_500Medium', fontSize: 12, color: P.ink },
+  pendingDocSize: { fontFamily: 'Outfit_400Regular', fontSize: 10, color: P.slate, marginTop: 2 },
+  pendingRemove: { position: 'absolute', top: -6, right: -6, width: 20, height: 20, borderRadius: 10, backgroundColor: P.ink, borderWidth: 2, borderColor: P.white, alignItems: 'center', justifyContent: 'center' },
   container: { flex: 1, backgroundColor: P.white }, flex: { flex: 1 }, header: { backgroundColor: P.white }, headerRow: { height: 60, flexDirection: 'row', alignItems: 'center', paddingHorizontal: 6, gap: 2 }, headerButton: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' }, groupInfo: { flex: 1, minWidth: 0, flexDirection: 'row', gap: 10, alignItems: 'center' }, groupTexts: { flex: 1 }, avatar: { width: 38, height: 38, borderRadius: 19 }, avatarPlaceholder: { width: 38, height: 38, borderRadius: 19, borderWidth: 1, borderColor: P.accent, alignItems: 'center', justifyContent: 'center' }, avatarLetter: { fontFamily: 'Outfit_600SemiBold', color: P.ink, fontSize: 16 }, title: { fontFamily: 'Outfit_600SemiBold', color: P.ink, fontSize: 15 }, subtitle: { fontFamily: 'Outfit_400Regular', color: P.ink, opacity: 0.75, fontSize: 11, marginTop: 3 }, selectionCount: { flex: 1, fontFamily: 'Outfit_600SemiBold', color: P.ink, fontSize: 20 },
-  quickBar: { flexDirection: 'row', justifyContent: 'space-around', paddingHorizontal: 12, paddingVertical: 4, borderBottomWidth: 1, borderColor: P.line }, quickButton: { minWidth: 40, height: 44, alignItems: 'center', justifyContent: 'center' }, feed: { paddingHorizontal: 12, paddingVertical: 16 }, center: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 12 }, empty: { textAlign: 'center', color: P.muted, fontFamily: 'Outfit_400Regular', padding: 24, lineHeight: 22 }, retry: { minHeight: 44, justifyContent: 'center', paddingHorizontal: 20, borderWidth: 1, borderColor: P.line, borderRadius: 8 },
+  quickBar: { flexDirection: 'row', justifyContent: 'space-around', paddingHorizontal: 12, paddingVertical: 4, borderBottomWidth: 1, borderColor: P.line }, quickButton: { minWidth: 40, height: 44, alignItems: 'center', justifyContent: 'center' }, feed: { paddingHorizontal: 12, paddingTop: 12, paddingBottom: 4 }, center: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 12 }, empty: { textAlign: 'center', color: P.muted, fontFamily: 'Outfit_400Regular', padding: 24, lineHeight: 22 }, retry: { minHeight: 44, justifyContent: 'center', paddingHorizontal: 20, borderWidth: 1, borderColor: P.line, borderRadius: 8 },
   pinArea: { borderBottomWidth: 1, borderColor: P.line, paddingHorizontal: 12 }, pinHeading: { minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: 8 }, pinTitle: { fontFamily: 'Outfit_600SemiBold', color: P.slate, fontSize: 12 }, pinSnippet: { flex: 1, fontFamily: 'Outfit_400Regular', fontSize: 12, color: P.muted }, pinList: { height: 160, marginBottom: 8 }, pinRow: { flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 8 }, pinMessage: { flex: 1, minWidth: 0 },
-  notice: { flexDirection: 'row', alignItems: 'center', borderBottomWidth: 1, borderColor: P.line, paddingLeft: 16 }, noticeText: { flex: 1, fontFamily: 'Outfit_400Regular', fontSize: 12, color: P.slate, lineHeight: 18 }, replyComposer: { borderTopWidth: 1, borderColor: P.line, padding: 10, flexDirection: 'row', alignItems: 'center', gap: 6 }, restricted: { fontFamily: 'Outfit_400Regular', color: P.slate, fontSize: 12, paddingHorizontal: 16, paddingVertical: 8 },
-  inputArea: { paddingHorizontal: 8, paddingTop: 8 }, inputRow: { flexDirection: 'row', alignItems: 'flex-end', gap: 2 }, iconButton: { width: 42, height: 44, justifyContent: 'center', alignItems: 'center' }, input: { flex: 1, minWidth: 0, minHeight: 44, maxHeight: 120, fontFamily: 'Outfit_400Regular', fontSize: 15, lineHeight: 21, color: P.ink, paddingHorizontal: 10, paddingTop: 10, paddingBottom: 10, borderRadius: 8, backgroundColor: P.wash }, send: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center', borderRadius: 10, backgroundColor: P.accent, marginLeft: 4 }, disabled: { opacity: 0.4 }, attachments: { flexDirection: 'row', alignItems: 'center', gap: 16, paddingLeft: 12, paddingTop: 2 }, attachment: { minHeight: 36, flexDirection: 'row', alignItems: 'center', gap: 6 }, attachmentLabel: { fontFamily: 'Outfit_400Regular', color: P.muted, fontSize: 11 },
-  lightbox: { flex: 1, backgroundColor: P.ink }, lightboxClose: { alignSelf: 'flex-end', padding: 16 }, lightboxImage: { flex: 1, width: '100%' },
+  notice: { flexDirection: 'row', alignItems: 'center', borderBottomWidth: 1, borderColor: P.line, paddingLeft: 16 }, noticeText: { flex: 1, fontFamily: 'Outfit_400Regular', fontSize: 12, color: P.slate, lineHeight: 18 }, restricted: { fontFamily: 'Outfit_400Regular', color: P.slate, fontSize: 12, paddingHorizontal: 16, paddingVertical: 8 },
+  inputArea: { paddingHorizontal: 8, paddingTop: 4, backgroundColor: P.white }, inputRow: { flexDirection: 'row', alignItems: 'flex-end', gap: 6 }, composerPill: { flex: 1, minWidth: 0, backgroundColor: P.white, borderRadius: 24, borderWidth: 1, borderColor: '#E2E8F0', paddingHorizontal: 4, paddingVertical: 2, shadowColor: '#0F172A', shadowOffset: { width: 0, height: 1 }, shadowOpacity: 0.04, shadowRadius: 3, elevation: 1 }, replyInPill: { position: 'relative', flexDirection: 'row', alignItems: 'flex-start', paddingTop: 4, paddingHorizontal: 4 }, replyCloseBtn: { position: 'absolute', top: 8, right: 10, width: 24, height: 24, borderRadius: 12, alignItems: 'center', justifyContent: 'center' }, inputPillRow: { flexDirection: 'row', alignItems: 'flex-end' }, voicePillRow: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingRight: 8 }, iconButton: { width: 38, height: 42, justifyContent: 'center', alignItems: 'center' }, input: { flex: 1, minWidth: 0, minHeight: 42, maxHeight: 120, fontFamily: 'Outfit_400Regular', fontSize: 15, lineHeight: 21, color: P.ink, paddingHorizontal: 4, paddingTop: 10, paddingBottom: 10, backgroundColor: 'transparent' }, send: { width: 46, height: 46, alignItems: 'center', justifyContent: 'center', borderRadius: 23, backgroundColor: P.accent }, disabled: { opacity: 0.4 }, attachments: { flexDirection: 'row', alignItems: 'center', gap: 16, paddingLeft: 12, paddingTop: 2 }, attachment: { minHeight: 36, flexDirection: 'row', alignItems: 'center', gap: 6 }, attachmentLabel: { fontFamily: 'Outfit_400Regular', color: P.muted, fontSize: 11 },
+  lightbox: { flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: 'transparent' }, lightboxDim: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: 'rgba(0, 0, 0, 0.78)' }, lightboxClose: { position: 'absolute', right: 8, width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center', backgroundColor: 'rgba(0, 0, 0, 0.45)' }, lightboxImage: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0 },
+  pollOverlay: { flex: 1, backgroundColor: 'rgba(15, 23, 42, 0.45)', justifyContent: 'center', padding: 20 },
+  pollCard: { backgroundColor: P.white, borderRadius: 18, overflow: 'hidden' },
+  pollTopAccent: { height: 5, backgroundColor: '#F78C26' },
+  pollBody: { padding: 18, gap: 12 },
+  pollHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  pollTitleRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  pollTitle: { fontFamily: 'Outfit_600SemiBold', fontSize: 16, color: P.ink },
+  pollQuestionInput: { backgroundColor: '#F8FAFC', borderBottomWidth: 2, borderBottomColor: '#F78C26', borderTopLeftRadius: 8, borderTopRightRadius: 8, paddingHorizontal: 12, paddingVertical: 10, fontFamily: 'Outfit_500Medium', fontSize: 14, color: P.ink },
+  pollOptionRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  pollRadioCircle: { width: 16, height: 16, borderRadius: 8, borderWidth: 2, borderColor: '#CBD5E1' },
+  pollRadioDashed: { width: 16, height: 16, borderRadius: 8, borderWidth: 1.5, borderStyle: 'dashed', borderColor: '#F78C26' },
+  pollOptionInput: { flex: 1, borderBottomWidth: 1, borderBottomColor: '#E2E8F0', paddingVertical: 7, fontFamily: 'Outfit_400Regular', fontSize: 13.5, color: P.ink },
+  pollAddBtn: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 4 },
+  pollAddText: { fontFamily: 'Outfit_500Medium', fontSize: 13, color: '#F78C26' },
+  pollActions: { flexDirection: 'row', justifyContent: 'flex-end', gap: 10, marginTop: 6 },
+  pollCancelBtn: { paddingHorizontal: 14, paddingVertical: 9, borderRadius: 8 },
+  pollCancelText: { fontFamily: 'Outfit_500Medium', fontSize: 13.5, color: P.slate },
+  pollSubmitBtn: { backgroundColor: '#F78C26', borderRadius: 8, paddingHorizontal: 18, paddingVertical: 9 },
+  pollSubmitText: { fontFamily: 'Outfit_600SemiBold', fontSize: 13.5, color: P.white },
 });

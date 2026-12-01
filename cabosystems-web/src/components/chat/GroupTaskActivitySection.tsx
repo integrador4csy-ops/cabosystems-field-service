@@ -74,14 +74,14 @@ export const GroupTaskActivitySection: React.FC<GroupTaskActivitySectionProps> =
     if (item.accion === 'subtarea') {
       if (item.siguiente === 'true') {
         return (
-          <span className="inline-flex items-center gap-1 rounded-md bg-emerald-50 border border-emerald-200 px-1.5 py-0.5 text-[10px] font-medium text-emerald-700">
+          <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 px-2.5 py-0.5 text-[10.5px] font-semibold text-emerald-700">
             <CheckCircle2 size={11} />
             {t('Subtarea completada')}
           </span>
         );
       }
       return (
-        <span className="inline-flex items-center gap-1 rounded-md bg-amber-50 border border-amber-200 px-1.5 py-0.5 text-[10px] font-medium text-amber-700">
+        <span className="inline-flex items-center gap-1.5 rounded-full bg-amber-50 px-2.5 py-0.5 text-[10.5px] font-semibold text-amber-700">
           <RotateCcw size={11} />
           {t('Subtarea reabierta')}
         </span>
@@ -90,7 +90,7 @@ export const GroupTaskActivitySection: React.FC<GroupTaskActivitySectionProps> =
 
     if (item.siguiente === 'completada') {
       return (
-        <span className="inline-flex items-center gap-1 rounded-md bg-emerald-50 border border-emerald-200 px-1.5 py-0.5 text-[10px] font-medium text-emerald-700">
+        <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 px-2.5 py-0.5 text-[10.5px] font-semibold text-emerald-700">
           <CheckCircle2 size={11} />
           {t('Completada')}
         </span>
@@ -98,14 +98,14 @@ export const GroupTaskActivitySection: React.FC<GroupTaskActivitySectionProps> =
     }
     if (item.siguiente === 'en_proceso') {
       return (
-        <span className="inline-flex items-center gap-1 rounded-md bg-orange-50 border border-orange-200 px-1.5 py-0.5 text-[10px] font-medium text-brand-700">
+        <span className="inline-flex items-center gap-1.5 rounded-full bg-orange-50 px-2.5 py-0.5 text-[10.5px] font-semibold text-brand-700">
           <Play size={10} className="fill-brand-600" />
           {t('En Proceso')}
         </span>
       );
     }
     return (
-      <span className="inline-flex items-center gap-1 rounded-md bg-slate-100 border border-slate-200 px-1.5 py-0.5 text-[10px] font-medium text-slate-600">
+      <span className="inline-flex items-center gap-1.5 rounded-full bg-slate-100 px-2.5 py-0.5 text-[10.5px] font-semibold text-slate-600">
         <Clock size={11} />
         {t('Pendiente')}
       </span>
@@ -154,24 +154,24 @@ export const GroupTaskActivitySection: React.FC<GroupTaskActivitySectionProps> =
           {items.map((item) => (
             <div
               key={item.id}
-              className="rounded-xl border border-slate-100 bg-slate-50/70 p-2.5 transition-all hover:bg-slate-50 hover:border-slate-200"
+              className="rounded-xl border border-slate-200 bg-white p-3 transition-colors hover:border-slate-300"
             >
               <div className="flex items-start justify-between gap-2">
                 <div className="min-w-0 flex-1">
                   <div className="flex items-center gap-1.5 flex-wrap">
-                    <h5 className="font-semibold text-slate-800 text-xs truncate">
+                    <h5 className="font-semibold text-slate-900 text-xs truncate">
                       {item.tarea_titulo}
                     </h5>
                     {getActionBadge(item)}
                   </div>
                   {item.subtarea_titulo ? (
-                    <p className="mt-0.5 text-[11px] font-medium text-slate-500 truncate">
+                    <p className="mt-0.5 text-[11.5px] font-medium text-slate-600 truncate">
                       {item.subtarea_titulo}
                     </p>
                   ) : null}
                 </div>
                 <time
-                  className="shrink-0 text-[10px] text-slate-400"
+                  className="shrink-0 text-[10.5px] text-slate-400"
                   dateTime={item.captured_at}
                 >
                   {new Date(item.captured_at).toLocaleTimeString(locale, {
@@ -182,22 +182,19 @@ export const GroupTaskActivitySection: React.FC<GroupTaskActivitySectionProps> =
               </div>
 
               {/* Author & date */}
-              <div className="mt-1 flex items-center gap-1.5 text-[10.5px] text-slate-400">
-                <span className="font-medium text-slate-600">{item.actor_name}</span>
-                <span>·</span>
-                <span>
-                  {new Date(item.captured_at).toLocaleDateString(locale, {
-                    day: 'numeric',
-                    month: 'short',
-                  })}
-                </span>
-              </div>
+              <p className="mt-1 text-[11px] text-slate-500">
+                {item.actor_name} ·{' '}
+                {new Date(item.captured_at).toLocaleDateString(locale, {
+                  day: 'numeric',
+                  month: 'short',
+                })}
+              </p>
 
               {/* Optional Comment */}
               {item.comentario ? (
-                <blockquote className="mt-1.5 rounded-md border-l-2 border-brand-400 bg-white/90 px-2 py-1 text-[11px] italic text-slate-600">
-                  “{item.comentario}”
-                </blockquote>
+                <p className="mt-2 rounded-lg bg-slate-50 px-2.5 py-1.5 text-[11.5px] text-slate-700">
+                  {item.comentario.replace(/^[“"']+|[”"']+$/g, '').trim()}
+                </p>
               ) : null}
 
               {/* Optional Evidence Photo */}
@@ -205,17 +202,17 @@ export const GroupTaskActivitySection: React.FC<GroupTaskActivitySectionProps> =
                 <button
                   type="button"
                   onClick={() => onImageClick?.(item.evidence_url!, item.tarea_titulo)}
-                  className="mt-2 flex items-center gap-2 rounded-lg border border-slate-200 bg-white p-1 text-left transition-all hover:border-brand-400 hover:shadow-2xs"
+                  className="mt-2 flex w-full items-center gap-2 rounded-xl border border-slate-200 bg-slate-50/70 p-1.5 text-left transition-colors hover:bg-slate-100 cursor-pointer"
                 >
                   <img
                     src={item.evidence_url}
                     alt={t('Evidencia')}
-                    className="h-10 w-10 rounded-md object-cover"
+                    className="h-9 w-9 rounded-lg object-cover"
                     loading="lazy"
                   />
                   <div className="min-w-0 flex-1 pr-1">
-                    <span className="flex items-center gap-1 text-[10.5px] font-medium text-brand-600">
-                      <Camera size={11} />
+                    <span className="flex items-center gap-1.5 text-[11.5px] font-semibold text-brand-600">
+                      <Camera size={12} />
                       {t('Ver foto de evidencia')}
                     </span>
                   </div>

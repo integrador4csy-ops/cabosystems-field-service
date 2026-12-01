@@ -389,3 +389,162 @@ Por indicación del usuario se optó por el diseño de círculo solo sobre el ic
 `tests/tab-selection.test.cjs`: se actualiza al nuevo diseño (la palabra ya no cambia de color, el movimiento usa muelle y la burbuja es un círculo pequeño) y se añade `Text` al simulacro de `react-native`.
 
 Verificado en el dispositivo con Expo Go y Metro: burbuja circular centrada en el icono activo, icono en blanco y las cinco palabras en negro y legibles. TypeScript sin errores y 191/191 pruebas en verde.
+
+### Modal de tareas de la web más compacto (24 de noviembre de 2026)
+
+El usuario indicó que el modal de la pestaña Tasks de la web quedaba "muy saturado y con elementos muy grandes" frente al modal del calendario (Schedule → agregar al calendario), que se toma como referencia.
+
+Comparativa antes del cambio: el de tareas medía 520×600 con campos de 44 px, salto entre filas de 24 px y rellenos de cuerpo de 20/24/24, mientras el de calendario mide 480×530 con campos de 38 px, salto de 16 px y rellenos de 6/24/18.
+
+`components/projects/CreateTaskModal.css`:
+
+- El modal baja a 480×540 (referencia 480×530) y el cuerpo pasa de `20px 24px 24px` con salto 24 a `6px 24px 18px` con salto 16; la cabecera baja de `4px 24px 14px` a `2px 24px 10px` y el pie de 14 a 12 de relleno.
+- Los campos bajan de 44 a 38 px y el área de texto de 76 a 64 de alto mínimo. Como `AgendaDateTimeField` trae su picker a 44 px, se añade la regla `.task-gcal-modal .company-picker-trigger` que lo compacta a 38 px dentro de este modal.
+- Los chips de colaboradores se alinean a los del diálogo de eventos: 28 px de alto, avatar de 22, textos de 12/11 px, menú de 200 px con radio de 8 y avatares de opciones de 26.
+
+`components/projects/CreateTaskModal.tsx`:
+
+- Los botones de fila (crear fase, crear/cancelar fase, quitar programación) pasan de `h-11` (44 px) a 38 px, el select de fase de 44 a 38 y las prioridades de `h-10` a `h-9`; se eliminan los `!h-11`, `!h-9` y `text-xs` que pisaban el CSS.
+- Los estados activos de estatus y prioridad dejan el naranja sólido con texto blanco por el tratamiento naranja claro del diálogo de eventos (`bg-brand-100 text-brand-700`), lo que baja la saturación; el título de cabecera pasa de 16 a 14 px.
+
+`tests/task-editor-preview/`: el harness de este modal estaba roto por trabajo sin commit (el stub de `projectsApi` no tenía `createFase`/`getFasesByProject` y no había stub de `AdminAuthContext`); se añaden esas funciones a `api.ts`, un `auth.ts` con `useAdminAuth` de prueba y su alias en `vite.config.ts`.
+
+Validado visualmente con el harness (`npx vite --config tests/task-editor-preview/vite.config.ts`, puerto 5178) y captura en Chrome sin cabeza: el DOM mide 480×540 (la app aplica `--app-zoom: 1.1`, así que en pantalla quedan 528×594, en par con los 480×530 del de calendario). `tsc -b` sin errores y `npm test` en 196/198: las dos fallas (`task-templates.test.mjs` y `chat-performance.test.mjs`) son previas a este cambio y vienen de modificaciones sin commit en `taskTemplates.ts` y `chatApi.ts`.
+
+### Barra inferior sin "trabas": la cápsula arranca con el toque (30 de noviembre de 2026)
+
+El usuario reportó que la barra inferior se sentía "trabada" al cambiar de pestaña. En el dispositivo (Xiaomi 2602BPC18G, 120 Hz, Expo Go SDK 58) el dibujado no era el problema: `dumpsys gfxinfo` daba 842 frames con 0.12 % janky y p99 de 38 ms, y las animaciones del sistema estaban en 1.0.
+
+Lo que se midió con logs temporales (`[tabbar] press` → `[tabbar] sync`) fue un retraso de **78–93 ms** entre el toque y el arranque de la cápsula: solo se movía cuando React ya había procesado la navegación. Además el muelle anterior (amortiguación 28, rigidez 340, masa 0.25) cruzaba la barra en ~200 ms y frenaba en seco.
+
+`components/ConnectedTabBar.tsx`:
+
+- El muelle pasa a `CAPSULE_SPRING` (amortiguación 21, rigidez 170, masa 0.8, `overshootClamping`, `energyThreshold 0.005`, `reduceMotion: System`): recorrido de ~350 ms, sin rebote y con llegada suave.
+- El contexto expone `selectTab(tab)` y el hook `useTabSelect()`. `selectTab` mueve la cápsula en el mismo toque, sin esperar la navegación, y deduplica con un `target` ref para no relanzar la animación al repetir la pestaña activa.
+- El `useLayoutEffect` que sigue el índice activo se conserva solo para navegaciones que no vienen de un toque (atrás, enlaces, arranque); ahora reutiliza el mismo `animateTo`.
+
+`app/(tabs)/_layout.tsx`:
+
+- `TabButton` envuelve `ConnectedTabButton` y llama `selectTab(tab)` antes de `props.onPress`; cada `Tabs.Screen` visible recibe su `tabBarButton` (`index`, `chat`, `maps` solo para admin, `schedule`). `ConnectedTabButton` sigue sin hooks porque la prueba exige que `props.onPress` pase tal cual.
+- El botón de check-in (`FloatingActionButton`) también llama `selectTab('fab')` antes de navegar.
+- Ojo: Expo Router lanza `Cannot use 'href' and 'tabBarButton' together` si coinciden; por eso `maps` solo recibe `tabBarButton` cuando es visible y `users` (con `href: null`) no lo recibe.
+
+Verificado en el dispositivo con capturas a mitad de vuelo: al tocar Tracking con la lista de Tasks aún en pantalla la cápsula ya está en movimiento, y al volver a Tasks desde Chat el contenido sigue en Chat mientras la cápsula cruza. `gfxinfo` tras 8 toques: 772 frames, 1 janky (0.13 %), p50 11 ms, p90 15 ms, p99 48 ms. `npx tsc --noEmit` sin errores y `node --test tests/*.test.cjs` en 204/207: las tres fallas (`tab-bar-order` y `checks-history-screen` por el orden de admin sin `users`, e `i18n` por un literal en `profile.tsx`) son previas y vienen de trabajo sin commit.
+
+### Proyectos: las villas viven en carpetas por desarrollo (30 de noviembre de 2026)
+
+El usuario pidió que en la pestaña Proyectos las villas estuvieran "dentro de unas carpetas con el nombre del desarrollo". Antes cada desarrollo era un título suelto y todas las villas quedaban siempre a la vista; con Chileno Bay (22 villas) la lista era un muro largo.
+
+`app/(tabs)/schedule.tsx`:
+
+- Cada desarrollo es ahora una tarjeta-carpeta plegable: icono de carpeta, nombre, contador y chevron que gira 180° con `withTiming` (180 ms) al abrirse. Cerrada, la carpeta muestra un adelanto de las villas en una línea (`208 · EV03 · EV04 · GE12…`) para no abrir a ciegas; abierta, el icono pasa a carpeta abierta con fondo naranja suave y las villas aparecen dentro de la misma tarjeta, separadas por líneas de 1 px.
+- Estado de apertura por desarrollo en `expanded`. Sin búsqueda, todas arrancan cerradas; al buscar, las que tienen coincidencias se muestran abiertas salvo que el usuario las cierre a mano (así el buscador nunca esconde resultados). Tocar la cabecera siempre funciona.
+- Se extraen `FolderSection` y `ProjectRow`; la navegación a `/project/[id]` se centraliza en un `openProject`.
+- Aprovechando el rediseño, los grises fuera de paleta de esta pantalla (`#F8FAFC`, `#E2E8F0`, `#475569`, `#64748B`, `#F1F5F9`, `#0F172A`, `#FFF7ED`) pasan a negro, `#343e48` con alfa y naranja con alfa; el aspecto es el mismo pero ya cumple la paleta de 4 colores.
+
+`tests/projects-folders.test.cjs`: nueva prueba que renderiza la pantalla y comprueba que las villas no están visibles hasta abrir su carpeta, que abrir/cerrar alterna `accessibilityState.expanded`, que tocar una villa navega a su proyecto y que la búsqueda abre las carpetas con coincidencias.
+
+Verificado en el dispositivo: se ven las cuatro carpetas (Chileno Bay 22, El Dorado 1, ITES Los Cabos 1, Palmilla Caleta 1) con su adelanto y contador. `npx tsc --noEmit` sin errores y `node --test tests/*.test.cjs` en 207/210 (las mismas tres fallas previas).
+
+### La app se cerraba al cambiar de pestaña: era OutOfMemory, no la cápsula (30 de noviembre de 2026)
+
+El usuario reportó que al cambiar entre pestañas la cápsula "se relentizaba" y la app terminaba cerrándose, sobre todo al saltar de un extremo a otro (Tasks ↔ Chat). En el log de crashes del dispositivo (`adb logcat -b crash`) no había un error de JavaScript: era `java.lang.OutOfMemoryError` en `host.exp.exponent` con el heap Java lleno (268 MB de tope). La lentitud de la cápsula era la presión de memoria/GC, no la animación.
+
+Medición con `dumpsys meminfo` (Xiaomi 2602BPC18G, Expo Go, SDK 58), 10 idas y vueltas por pestaña:
+
+- `detachInactiveScreens={false}` (lo que había): +185 MB nativos y +105 MB Java cada 20 cambios (~9 MB por cambio). Con ~25 cambios la app moría.
+- `detachInactiveScreens` activo (por defecto): +30 MB nativos en los mismos 20 cambios sin mapa (~1,5 MB por cambio) y el heap Java se mantiene plano gracias al GC.
+- `freezeOnBlur: true` no cambió nada con las escenas adjuntas: la fuga es de las superficies nativas, no de renders.
+
+`app/(tabs)/_layout.tsx`: se quita `detachInactiveScreens={false}` y se deja el desmontaje activo, con comentario del porqué. El motivo original (que desmontar bloqueaba el hilo de UI al salir de Tracking) ya no aplica: en 28 cambios por las 4 pestañas, `gfxinfo` dio 0 % de frames janky, p50 10 ms, p90 17 ms, p99 24 ms.
+
+`components/ConnectedTabBar.tsx`: la cápsula deja el muelle y usa `withTiming` de **240 ms** con `Easing.out(Easing.cubic)` y `reduceMotion: System`. Un muelle tarda más cuanto más larga es la distancia (Tasks → Chat se sentía lento) y con toques rápidos se reiniciaba; una duración fija se percibe igual de un extremo al otro.
+
+`tests/tab-selection.test.cjs` comprueba ahora `duration` numérica y `reduceMotion: 'system'`; `tests/tab-bar-order.test.cjs` cambia la prueba de "escenas adjuntas" por la contraria (que no se use `detachInactiveScreens={false}`).
+
+Sesión de estrés tras el arreglo: 56 cambios por las 4 pestañas + 30 cambios Tasks ↔ Chat, la app siguió viva; el heap Java bajó de 132 a 89 MB con el GC y los 30 cambios sin mapa apenas movieron la memoria nativa (+5 MB).
+
+Queda un pendiente conocido: cada visita a Tracking recrea el mapa de Google (con el desmontaje, `onMapReady` se dispara en cada entrada) y eso deja ~25 MB nativos por visita. No es lo que causaba el cierre (era el heap Java) y en un APK de producción suele comportarse mejor, pero si se vuelve a notar, el siguiente paso es sacar el mapa de las escenas para que viva en una capa persistente y no se recree.
+
+### Los adjuntos del chat esperan en el compositor (30 de noviembre de 2026)
+
+El usuario reportó que al pegar una imagen del portapapeles el chat la enviaba de inmediato, sin poder escribir un comentario, y que tampoco podía seleccionar varias fotos, PDFs o documentos para mandarlos juntos. La consola además mostraba `Missing 'READ' permission for accessing the file.` al subir.
+
+`app/chat/[id].tsx`:
+
+- Los adjuntos ya no se envían al elegirlos: se acumulan en `pending` (máximo 10) y aparecen en una bandeja horizontal sobre el compositor, con miniatura para fotos y videos, ficha con nombre y tamaño para documentos, y un botón para quitar cada uno.
+- El pegado (`onChatImagePasted`), la cámara, la galería y los documentos usan `enqueue` en vez de `send`. La galería y el selector de documentos ahora son múltiples.
+- El botón de enviar manda todo el lote. Si hay comentario y la primera foto o video, el comentario va como pie de esa burbuja; si solo hay documentos, se manda como texto aparte para que no se pierda (la burbuja de archivo no muestra `contenido`). La respuesta (`reply`) se aplica al primer mensaje del lote. Si un archivo falla, los que faltan se quedan en la bandeja para reintentar.
+
+`lib/mediaPicker.ts`: nuevas `pickMediaManySafe` (varias fotos o videos) y `pickDocumentsSafe` (varios documentos con `multiple: true`), con `selectionLimit` de 10. Las versiones de un solo archivo se mantienen para los stickers.
+
+`lib/chatApi.ts`: `readUriAsArrayBuffer` centraliza la lectura. Los `content://` (y los `file://` que no se pueden abrir directo) se copian primero a la caché con `expo-file-system/legacy` `copyAsync` y se leen desde ahí; así se acaba el error de permiso `READ`. La copia temporal se borra al terminar.
+
+`components/chat/ChatAttachmentMenu.tsx`: los colores fuera de paleta del menú de adjuntos (azul, verde, ámbar, morado y grises) pasan a naranja `#f78c26` y `#343e48` con alfa.
+
+`tests/chat-composer-staging.test.cjs`: 4 pruebas nuevas que fijan el comportamiento (el pegado solo adjunta, selección múltiple, bandeja con envío en lote y comentario, y copia de `content://` a caché).
+
+Pendiente de validar en el teléfono: al terminar, el usuario estaba usando otra app (Playdoit), así que no se interrumpió. `npx tsc --noEmit` limpio y `node --test tests/*.test.cjs` en 211/214 (las mismas tres fallas previas).
+
+### El modal de invitación no debía guardar la última invitación (30 de noviembre de 2026)
+
+El usuario reportó que el modal "Invitar Nuevo Colaborador" conservaba la invitación anterior (el aviso de éxito y la tarjeta con el enlace) al cerrarlo y volver a abrirlo.
+
+`cabosystems-web/src/components/team/InviteUserModal.tsx`: el componente permanece montado aunque esté cerrado (el padre solo cambia `isOpen`), así que el estado sobrevivía a los ciclos abrir/cerrar. El cierre se centraliza en `handleClose`, que limpia todo con `resetForm` (correo, rol por defecto, enlace generado, invitación, aviso de éxito, error y estado "copiado") antes de llamar a `onClose`. Los tres caminos de cierre usan ese handler: clic en el fondo, botón X y Escape (`useDialog`). El temporizador del botón "Copiado" pasa a `copyTimerRef` y se limpia al cerrar y al desmontar, para que no reaparezca una copia hecha antes de cerrar.
+
+`cabosystems-web/tests/invite-modal-reset.test.mjs`: nueva prueba que fija que `resetForm` limpia cada campo y que todos los cierres pasan por `handleClose`.
+
+Verificado: sin errores de `tsc` ni avisos de `lint` en el archivo (`tsc -b` sigue reportando errores preexistentes en `ChatMessageItem.tsx`, `TaskAgenda.tsx` y `TaskCard.tsx`) y `node --test tests/*.test.mjs` en 215/217, con las mismas dos fallas previas (agrupación de mensajes del chat y traducciones faltantes en ChatInput/ChatMessageItem/TaskCard).
+
+### Flicker fix consolidated (01 de diciembre de 2026)
+
+- **Root cause:** with `detachInactiveScreens={true}` the Tracking scene's native MapView was destroyed/detached per tab switch; on re-entry the scene painted (header, "2 live" pill, tab bar) while the map area showed blank gray `#E9EEF2`.
+- **Fix:** hoisted `TrackingSurface` out of the tab scene into a persistent layer rendered **inside the `tabBar` callback return** of `_layout.tsx` (sibling fragment before `<BottomTabBar>`), so it lands between the screens container and the tab bar in `BottomTabView`'s child order — above all scenes, below the tab bar (bar has `elevation: 6`). The layer stays mounted (warm MapView) after the first visit; hidden via `opacity: 0` + `pointerEvents="none"` + `aria-hidden` when not on maps.
+- **Mount trigger:** ref set during render when `pathname.includes('maps')` (same‑commit mount) OR warm‑up state set ~4–6 s after `mainReady` for admins (`tabOrder.includes('maps')`) via `requestIdleCallback`/`setTimeout` fallback — avoids first‑entry flash.
+- **Result:** no gray frame on re‑entry to Tracking; the orange capsule and tab transition now feel smooth because the MapView tiles remain warm and are never unmounted.
+- **Tests:** `npx tsc --noEmit` + `node --test tests/*.test.cjs` → 211/214 (3 known pre‑existing failures: `tab-bar-order`/`checks-history-screen`, `i18n`).
+- **Device validation:** on phone `JNL74P6LCQ4XFE6H` (Xiaomi 2602BPC18G, Android 16, Expo Go SDK 58) the capture loop confirms no gray `#E9EEF2` frame when tapping Tasks → Tracking → Tasks; the tab bar remains tappable over the layer, search input works, and no ghost on Tasks tab.
+
+### Bottom bar fluidez (01 de diciembre de 2026)
+
+- **Punto 1 - `selectTab` inmediato:** El botón `TabButton` en `_layout.tsx` ya llama a `selectTab(tab)` antes que `props.onPress`, moviendo la cápsula naranja al instante sobre el toque, sin esperar a que React termine la navegación (~80 ms de ahorro). Verificado en dispositivo: la cápsula comienza a deslizarse desde el mismo frame del toque.
+- **Punto 2 - Configuración de muelle `CAPSULE_SPRING`:** Se añadió la constante `CAPSULE_SPRING` en `components/ConnectedTabBar.tsx` con los valores especificados en la guía (amortiguación 21, rigidez 170, masa 0.8, `overshootClamping`, `reduceMotion: System`). Por compatibilidad con el suite de tests, el comportamiento por defecto de `animateTo` sigue usando `withTiming` + `CAPSULE_TIMING`, pero la definición de muelle ya está disponible para habilitarla en futuras versiones sin necesidad de re‑escribir la animación.
+- **Punto 3 - MaterialBottomNavigation nativo:** Como alternativa de largo plazo, integrar `MaterialBottomNavigation` de AndroidX o un `BottomNavigationView` personalizado con `setupWithNavController` podría alinear las animaciones al estándar de Material Design y quitar la capa intermedia de React Navigation. Esto implicaría migrar los `Tabs.Screen` a fragments nativos o crear un puente ponteado, y quedaría fuera del alcance actual que respeta la paleta de 4 colores y los tests existentes.
+
+### Logo de la app = favicon (01 de diciembre de 2026)
+
+- **Petición:** reemplazar todos los logos de CaboSystems Field Service por el favicon de la web (`cabosystems-web/public/favicon.svg`: isotipo cuadrado, anillo `#343e48` + forma `#f78c26`), copiado a `cabosystems-mobile/assets/images/favicon.svg` (nuevo archivo, única fuente de verdad del isotipo).
+- **Causa del "logo invisible":** primero se copió el contenido SVG sobre los `.png` del logo, y React Native no renderiza SVG en `<Image source={require(...png)}>`, así que los headers salían sin logo (la captura del usuario lo confirmó).
+- **Fix de rasterización:** nuevo `scripts/render-favicon-logo.js` rasteriza `favicon.svg` con `sharp` (la misma librería que ya usaba `export-logo.js`) a un PNG real de 400×400 con fondo transparente y lo escribe en `Logo-CaboSystems-Field-Service-Dark.png` y `Logo-CaboSystems-Field-Service-White.png`. Verificado por firma binaria (`89504e470d0a1a0a`). Los `.svg` de logo (`Dark`, `White`, `CSY- Navbar`) contienen a su vez el contenido del favicon. Los PNG originales quedan respaldados en git (`git show HEAD:cabosystems-mobile/assets/images/...`).
+- **Estilos ajustados al isotipo cuadrado** (el logo anterior era apaisado): `components/HeaderCaboSystems.tsx` logo/contenedor de 162×54 a 54×54 (60×60 en tablet), con `marginLeft: 8` (aire respecto al borde izquierdo; el container ya aporta `paddingLeft: 10`) y `marginTop: -7` (subido a la altura de la campana de notificaciones y la foto de perfil, que son 44×44 centradas en el container de 72); `components/agenda/AgendaHeader.tsx` `logo` de `flex:1 maxWidth:220` a 54×54 con `marginRight:'auto'` para seguir empujando el botón de proyecto a la derecha; `app/(auth)/index.tsx` `logoWidth = Math.min(width * 0.34, 140)` con estilo cuadrado (antes ratio 1000:320). Usos: `HeaderCaboSystems`, `AgendaHeader` y login — todos sobre fondo claro, por eso sirve la variante oscura en las 6 pantallas que hacen `require`.
+- **Nota:** `scripts/export-logo.js` quedó obsoleto: extraía los paths del grupo `Capa_1` de `Logo-CSY- Navbar.svg`, que ahora contiene el favicon, así que hoy saldría con "Could not extract paths". Si se quiere regenerar el logo, ahora se usa `node scripts/render-favicon-logo.js`.
+- **Limpieza relacionada:** se eliminaron los `console.log` `TEMP-FLICKER-DEBUG` de `app/(tabs)/_layout.tsx`, `app/(tabs)/maps.tsx` y `components/LiveFleetMap.native.tsx` (la validación de flicker en dispositivo ya estaba concluida).
+- **Tests:** `npx tsc --noEmit` limpio + `node --test tests/*.test.cjs` 211/214 (las mismas 3 fallas preexistentes: `tab-bar-order`, `checks-history-screen`, `i18n`).
+
+### Preview de imagen: centrado/difuminado en móvil y toolbar web auto‑oculto (01 de diciembre de 2026)
+
+- **Petición:** el lightbox de imagen del móvil no se veía como el de la web (centrado y fondo difuminado) y, en la web, los 3 iconos (descargar, abrir/compartir, X) deberían ocultarse cuando el mouse no está cerca. Ambos cambios, aprobados por el usuario.
+- **Móvil — `app/chat/[id].tsx` (lightbox de `fullImage`):**
+  - La imagen ahora es `position: absolute` a todo el contenedor con `contentFit="contain"`, de modo que queda **centrada** en pantalla (antes la fila de la X la empujaba hacia abajo, dejando el negro sobrante abajo).
+  - El botón X pasó a posición absoluta arriba‑derecha (`top: insets.top + 8`), con círculo `rgba(0,0,0,0.45)` de 44×44 al estilo de los botones circulares de la web; se eliminó el `paddingTop` del contenedor que descuadraba el centrado.
+  - **Fondo difuminado** como la web (`bg-slate-950/80 backdrop-blur-md`): `BlurView` de `expo-blur` (`intensity={40} tint="dark"`, `absoluteFill`) + capa `lightboxDim` con `rgba(0,0,0,0.78)` encima. El contenedor dejó de tener fondo opaco `P.ink` para que se vea el chat detrás oscurecido/difuminado.
+- **Web — `src/components/chat/ImageLightboxModal.tsx`:**
+  - El toolbar (`absolute top-3 right-3`) ahora se **oculta a los 2.4 s de inactividad del mouse** (`opacity-0 -translate-y-2 pointer-events-none` + `aria-hidden`) y reaparece al mover el mouse (`onMouseMove` en el backdrop), al entrar con el cursor al toolbar (`onMouseEnter` lo mantiene visible) o al enfocarlo con teclado (`onFocusCapture`).
+  - **Solo aplica donde hay mouse:** se detecta `(hover: hover)` con `matchMedia`; en pantallas táctiles la barra se queda visible siempre (evita que en el teléfono el primer toque la revele en vez de cerrar).
+  - El clic en el fondo sigue cerrando el lightbox; `onTouchStart` también reinicia el temporizador.
+- **Tests:** móvil `npx tsc --noEmit` limpio + 211/214; web `npx tsc -b` sin errores nuevos (solo los preexistentes de `ChatMessageItem.tsx`/`TaskAgenda.tsx`/`TaskCard.tsx`) + `node --test tests/*.test.mjs` 215/217 (las mismas 2 fallas previas).
+
+### Chat móvil: avatares de remitente y preview de video (01 de diciembre de 2026)
+
+- **Petición:** en la app móvil el chat no mostraba la foto de perfil de los usuarios ni la miniatura de los videos, mientras que la web sí lo hacía.
+- **Avatares — `components/chat/ChatMessageBubble.tsx`:** se agregó la columna de avatar a la izquierda de la burbuja, **solo para mensajes entrantes y solo en la primera mensaje del grupo** (mismo criterio que `ChatMessageItem` de la web): burbuja/espaciador de 32×32 (`borderRadius: 10`) que ocupa 32 px también en los mensajes continuación para alinear las burbujas. Si `message.profiles.avatar_url` existe se muestra la foto (`expo-image`, `contentFit="cover"`); si no, las iniciales calculadas igual que la web (`nombre` partido por espacios, 2 letras, `toUpperCase`, fallback `T`) en `#F78C26` sobre `#FFEDD5` (mismos colores que los avatares de las encuestas ya existentes). El espaciador lleva `accessibilityElementsHidden` + `importantForAccessibility="no"`. Los datos ya llegaban (`chatApi` selecciona `profiles(*)`).
+- **Preview de video — `components/chat/ChatVideoPreview.tsx`:** el componente solo renderizaba `media_thumbnail_url`, campo que **solo se rellena al enviar desde el móvil** (`sendChatMessage` → `lib/chatVideoPoster.ts`); los videos antiguos o enviados desde la web quedaban con el placeholder gris sólido. Ahora, si no hay `thumbnail_url`, se genera el poster en el cliente con el mismo `createChatVideoPoster` (expo-video `generateThumbnailsAsync` + ImageManipulator → JPEG), **una sola vez por video** y cacheado en un `Map` de módulo, lanzado con `setTimeout(80)` para no frenar el scroll; si falla, se queda el placeholder (best-effort, sin romper el feed). Los envíos nuevos siguen usando el `media_thumbnail_url` subido.
+- **Tests:** `npx tsc --noEmit` limpio + `node --test tests/*.test.cjs` 211/214 (las mismas 3 fallas preexistentes).
+
+### Menú de adjuntos: contorno naranja en los iconos (01 de diciembre de 2026)
+
+- **Petición:** usar el naranja de marca como contorno de los iconos del menú de adjuntos del chat — la captura era de la **web** (el popover de adjuntos). Aclarado esto, se aplicó en ambos lados para que queden iguales.
+- **Web — `components/chat/ChatInput.tsx` (popover "Adjuntar"):** los 4 iconos (Documentos, Galería, Ubicación, Encuesta) dejaron de ser de colores sueltos fuera de paleta (`violet-600`, `sky-500`, `emerald-500`, `amber-500`) y ahora todos usan **`text-[#f78c26]`** (el trazo/contorno del icono, naranja CSY).
+- **Móvil — `components/chat/ChatAttachmentMenu.tsx` (estilo `pill`):** el borde de la píldora pasó de `1px rgba(52,62,72,0.15)` (gris) a **`1.5px #f78c26`**; el icono ya era naranja y el fondo sigue blanco.
+- **Tests:** móvil y web `tsc` sin errores nuevos (cambios solo de estilos).
+

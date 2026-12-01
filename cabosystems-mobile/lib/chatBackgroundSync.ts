@@ -69,6 +69,14 @@ function createChatBackgroundSync(userId: string) {
       });
     }
   };
+  let groupRefreshTimer: ReturnType<typeof setTimeout> | undefined;
+  const scheduleGroupSync = () => {
+    if (groupRefreshTimer) clearTimeout(groupRefreshTimer);
+    groupRefreshTimer = setTimeout(() => {
+      groupRefreshTimer = undefined;
+      void run();
+    }, 500);
+  };
   const channel = supabase.channel(`chat_local_sync_${userId}_${++chatSyncInstance}`)
     .on('postgres_changes', { event: '*', schema: 'public', table: 'chat_mensajes' }, payload => {
       if (!isActive()) return;
@@ -83,7 +91,7 @@ function createChatBackgroundSync(userId: string) {
     .on('postgres_changes', { event: '*', schema: 'public', table: 'chat_reacciones' }, payload => {
       if (!isActive()) return;
       const messageId = 'mensaje_id' in payload.new ? payload.new.mensaje_id : 'mensaje_id' in payload.old ? payload.old.mensaje_id : undefined;
-      if (!messageId) { void run(); return; }
+      if (!messageId) { scheduleGroupSync(); return; }
       refreshes.enqueue(`message:${messageId}`, async () => {
         if (!isActive()) return;
         const message = await getChatMessage(messageId);
@@ -96,8 +104,8 @@ function createChatBackgroundSync(userId: string) {
       const roomId = 'grupo_id' in payload.new ? payload.new.grupo_id : 'grupo_id' in payload.old ? payload.old.grupo_id : undefined;
       refreshRoom(roomId);
     })
-    .on('postgres_changes', { event: '*', schema: 'public', table: 'chat_grupos' }, () => { void run(); })
-    .on('postgres_changes', { event: '*', schema: 'public', table: 'chat_miembros', filter: `profile_id=eq.${userId}` }, () => { void run(); })
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'chat_grupos' }, scheduleGroupSync)
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'chat_miembros', filter: `profile_id=eq.${userId}` }, scheduleGroupSync)
     .subscribe(status => { if (status === 'SUBSCRIBED') void run(true); });
   const network = NetInfo.addEventListener(state => {
     const connected = state.isConnected === true && state.isInternetReachable !== false;
@@ -112,6 +120,7 @@ function createChatBackgroundSync(userId: string) {
   return () => {
     active = false; stopRooms?.(); refreshes.dispose(); network(); app.remove();
     if (retry) clearTimeout(retry);
+    if (groupRefreshTimer) clearTimeout(groupRefreshTimer);
     void supabase.removeChannel(channel);
   };
 }

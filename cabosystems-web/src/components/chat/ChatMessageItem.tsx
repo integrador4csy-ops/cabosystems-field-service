@@ -1,8 +1,7 @@
 import { FluentEmoji, EmojiText } from './FluentEmoji';
 import { getEmojiOnlyCount, getEmojiMessageSize } from '../../lib/emoji';
-import { getRoleLabel } from '../../lib/uiTranslations';
 import { useTranslation } from '../../context/LanguageContext';
-import React from 'react';
+import React, { useState } from 'react';
 import { MessageActions } from './MessageActions';
 import { ReplyPreview } from './ReplyPreview';
 import { ChatAudioPlayer } from './ChatAudioPlayer';
@@ -18,6 +17,10 @@ import {
   CheckCheck,
   Maximize2,
   Download,
+  MapPin,
+  Check,
+  CheckCircle2,
+  X,
 } from 'lucide-react';
 import { getDocumentInfo } from '../../lib/chatDocumentTypes';
 import { downloadRemoteFile } from '../../lib/fileDownload';
@@ -53,6 +56,8 @@ export const ChatMessageItem: React.FC<ChatMessageItemProps> = ({
 }) => {
   const { t, locale } = useTranslation();
 
+  const [pollModalOpen, setPollModalOpen] = useState(false);
+
   const emojiCount = message.tipo === 'texto' ? getEmojiOnlyCount(message.contenido || '') : 0;
   const isEmojiOnly = emojiCount > 0;
 
@@ -62,7 +67,6 @@ export const ChatMessageItem: React.FC<ChatMessageItemProps> = ({
 
   const senderProfile = message.profiles;
   const senderName = isMe ? t("Tú") : senderProfile?.nombre || t("Técnico CaboSystems");
-  const senderRole = getRoleLabel(senderProfile?.rol, t);
   const initials = (senderProfile?.nombre || 'T')
     .split(' ')
     .filter(Boolean)
@@ -87,10 +91,10 @@ export const ChatMessageItem: React.FC<ChatMessageItemProps> = ({
   }
 
   // Aggregate reactions by emoji
-  const reactionCounts: { [emoji: string]: { count: number; hasMe: boolean; names: string[] } } = {};
+  const reactionCounts: { [emoji: string]: { count: number; hasMe: boolean; names: string[]; voters: { id: string; nombre: string; avatar_url?: string | null }[] } } = {};
   (message.reacciones || []).forEach((r) => {
     if (!reactionCounts[r.emoji]) {
-      reactionCounts[r.emoji] = { count: 0, hasMe: false, names: [] };
+      reactionCounts[r.emoji] = { count: 0, hasMe: false, names: [], voters: [] };
     }
     reactionCounts[r.emoji].count += 1;
     if (r.profile_id === currentUserId) {
@@ -99,47 +103,75 @@ export const ChatMessageItem: React.FC<ChatMessageItemProps> = ({
     if (r.profiles?.nombre) {
       reactionCounts[r.emoji].names.push(r.profiles.nombre);
     }
+    reactionCounts[r.emoji].voters.push({
+      id: r.profile_id,
+      nombre: r.profiles?.nombre || (r.profile_id === currentUserId ? t('Tú') : t('Usuario')),
+      avatar_url: r.profiles?.avatar_url ?? null,
+    });
   });
-  const hasReactions = Object.keys(reactionCounts).length > 0;
+  const mapMatch = message.tipo === 'texto' ? (message.contenido || '').match(/https?:\/\/maps\.google\.com\/\?q=(-?\d+(?:\.\d+)?),(-?\d+(?:\.\d+)?)/) : null;
+  const POLL_EMOJIS = ['1️⃣', '2️⃣', '3️⃣', '4️⃣'];
+  const pollMatch = !mapMatch && message.tipo === 'texto'
+    ? (message.contenido || '').match(/^📊\s*(?:Poll|Encuesta):\s*(.+)\n([\s\S]+)$/)
+    : null;
+  const pollOptions = pollMatch
+    ? pollMatch[2].split('\n').map((l) => l.replace(/^[•\-*]\s*/, '').trim()).filter(Boolean).slice(0, 4)
+    : [];
+  const isPollCard = Boolean(pollMatch && pollOptions.length >= 2);
+  const pollVotes = isPollCard
+    ? pollOptions.map((_, idx) => {
+        const key = POLL_EMOJIS[idx];
+        const info = reactionCounts[key];
+        return {
+          count: info?.count || 0,
+          hasMe: Boolean(info?.hasMe),
+          emoji: key,
+          voters: info?.voters || [],
+        };
+      })
+    : [];
+  const totalPollVotes = pollVotes.reduce((sum, v) => sum + v.count, 0);
+  const visibleReactionEntries = Object.entries(reactionCounts).filter(
+    ([emoji]) => !isPollCard || !POLL_EMOJIS.includes(emoji)
+  );
+  const hasReactions = visibleReactionEntries.length > 0;
+  const insideSenderName = !isMe && startsSenderGroup ? (
+    <div className="text-[11px] font-bold text-brand-600 mb-1 pr-6 truncate">
+      {senderName}
+    </div>
+  ) : null;
+  const bodySenderName = !message.reply ? insideSenderName : null;
 
   return (
     <div
       id={`chat-message-${message.id}`}
-      className={`group/msg relative flex gap-2.5 my-3 items-end transition-all ${
+      className={`group/msg relative flex gap-2.5 ${startsSenderGroup ? 'mt-3 mb-0.5' : 'my-0.5'} items-end transition-all ${
         isMe ? 'flex-row-reverse' : 'flex-row'
       }`}
     >
-      {/* Avatar (for incoming messages) */}
+      {/* Avatar (only on first message of consecutive sender group) */}
       {!isMe ? (
-        <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-orange-100 text-brand-500 text-xs font-bold shrink-0 overflow-hidden mb-5 shadow-2xs">
-          {senderProfile?.avatar_url ? (
-            <img
-              src={senderProfile.avatar_url}
-              alt=""
-              className="h-full w-full object-cover"
-            />
-          ) : (
-            <span>{initials}</span>
-          )}
-        </div>
+        startsSenderGroup ? (
+          <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-orange-100 text-brand-500 text-xs font-bold shrink-0 overflow-hidden mb-1 shadow-2xs">
+            {senderProfile?.avatar_url ? (
+              <img
+                src={senderProfile.avatar_url}
+                alt=""
+                className="h-full w-full object-cover"
+              />
+            ) : (
+              <span>{initials}</span>
+            )}
+          </div>
+        ) : (
+          <div className="w-8 shrink-0" aria-hidden="true" />
+        )
       ) : null}
 
       {/* Message Bubble Container */}
       <div className={`flex flex-col max-w-[calc(100%-80px)] sm:max-w-[72%] md:max-w-[64%] relative ${isMe ? 'items-end' : 'items-start'}`}>
-        {/* Sender Name & Role (only for other users) */}
-        {!isMe && (
-          <div className="flex items-center gap-1.5 mb-1 px-1">
-            <span className="text-xs font-bold text-[#343e48]">
-              {senderName}
-            </span>
-            <span className="rounded-sm bg-slate-100 px-1.5 py-0.2 text-[9.5px] font-semibold text-slate-500 capitalize">
-              {senderRole}
-            </span>
-          </div>
-        )}
-
         {/* Bubble Body with Action Toolbar in corner */}
-        <div data-message-bubble className={`chat-bubble-body relative ${message.reply ? `chat-reply-bubble ${isMe ? 'chat-reply-outgoing' : 'chat-reply-incoming'} ${tailClass}` : ''} ${hasReactions ? 'mb-3.5' : ''}`}>
+        <div data-message-bubble className={`chat-bubble-body relative ${message.reply ? `chat-reply-bubble ${isMe ? 'chat-reply-outgoing' : 'chat-reply-incoming'} ${tailClass}` : ''} ${hasReactions ? 'mb-4' : ''}`}>
           <div className={`absolute z-10 ${isEmojiOnly ? (isMe ? 'top-0 -left-7' : 'top-0 -right-7') : 'top-1.5 right-1.5'}`}>
             <MessageActions
               message={message}
@@ -162,6 +194,7 @@ export const ChatMessageItem: React.FC<ChatMessageItemProps> = ({
               }
             />
           </div>
+          {message.reply && insideSenderName ? <div className="px-2 pt-1 pb-0.5">{insideSenderName}</div> : null}
           {message.reply && <button type="button" onClick={() => onJumpToMessage(message.reply!.id)} className="chat-inline-quote block w-full max-w-full" aria-label={t('Ver mensaje original')}>
             <ReplyPreview message={message.reply} currentUserId={currentUserId} />
           </button>}
@@ -172,6 +205,7 @@ export const ChatMessageItem: React.FC<ChatMessageItemProps> = ({
                 ? 'bg-brand-500 text-white rounded-tr-xs'
                 : 'bg-white border border-slate-200 text-[#343e48] rounded-tl-xs'
             }`}>
+              {bodySenderName}
               <ChatAudioPlayer
                 src={message.media_url}
                 isMe={isMe}
@@ -218,8 +252,30 @@ export const ChatMessageItem: React.FC<ChatMessageItemProps> = ({
                 window.open(message.media_url!, '_blank', 'noopener,noreferrer');
               }
             };
-            return (
+            const mapMatch = message.tipo === 'texto' ? (message.contenido || '').match(/https?:\/\/maps\.google\.com\/\?q=(-?\d+(?:\.\d+)?),(-?\d+(?:\.\d+)?)/) : null;
+  const POLL_EMOJIS = ['1️⃣', '2️⃣', '3️⃣', '4️⃣'];
+  const pollMatch = !mapMatch && message.tipo === 'texto'
+    ? (message.contenido || '').match(/^📊\s*(?:Poll|Encuesta):\s*(.+)\n([\s\S]+)$/)
+    : null;
+  const pollOptions = pollMatch
+    ? pollMatch[2].split('\n').map((l) => l.replace(/^[•\-*]\s*/, '').trim()).filter(Boolean).slice(0, 4)
+    : [];
+  const isPollCard = Boolean(pollMatch && pollOptions.length >= 2);
+  const pollVotes = isPollCard
+    ? pollOptions.map((_, idx) => {
+        const key = POLL_EMOJIS[idx];
+        const info = reactionCounts[key];
+        return { count: info?.count || 0, hasMe: Boolean(info?.hasMe), emoji: key };
+      })
+    : [];
+  const totalPollVotes = pollVotes.reduce((sum, v) => sum + v.count, 0);
+  const visibleReactionEntries = Object.entries(reactionCounts).filter(
+    ([emoji]) => !isPollCard || !POLL_EMOJIS.includes(emoji)
+  );
+
+  return (
               <div className={`relative ${!message.reply && tailClass ? "chat-tail-incoming" : ""} flex flex-col gap-2 rounded-xl border border-slate-200 bg-white p-3 text-[#343e48] shadow-2xs max-w-sm`}>
+                {bodySenderName}
                 <div
                   className="flex items-center gap-3 cursor-pointer group/doc hover:opacity-90 transition-opacity pr-6"
                   onClick={handleOpenPreview}
@@ -320,31 +376,37 @@ export const ChatMessageItem: React.FC<ChatMessageItemProps> = ({
           })()}
           {/* Type: Image */}
           {message.tipo === 'imagen' && message.media_url && (
-            <div
+            <button
+              type="button"
               onClick={() => onImageClick(message.media_url!, message.contenido)}
-              className="relative cursor-pointer overflow-hidden rounded-2xl border border-slate-200 bg-slate-100 shadow-2xs group/img"
+              aria-label={t("Ver evidencia fotográfica")}
+              className="relative block cursor-pointer overflow-hidden rounded-2xl border border-slate-200 bg-white p-0 text-left shadow-2xs group/img"
             >
+              {insideSenderName && <div className="px-3 pt-2 pb-1">{bodySenderName}</div>}
               <img
                 src={message.media_url}
                 alt={t("Evidencia fotográfica")}
+                loading="lazy"
+                decoding="async"
                 className="max-h-72 w-auto max-w-full rounded-2xl object-cover transition-transform duration-200 group-hover/img:scale-102"
               />
               <div className="absolute inset-0 bg-black/0 group-hover/img:bg-black/20 transition-all flex items-center justify-center">
                 <div className="flex h-9 w-9 items-center justify-center rounded-full bg-black/60 text-white opacity-0 group-hover/img:opacity-100 transition-opacity shadow-lg">
-                  <Maximize2 size={16} />
+                  <Maximize2 size={16} aria-hidden="true" />
                 </div>
               </div>
               <div className="absolute bottom-1.5 right-1.5 z-10 flex items-center gap-1 rounded-md bg-black/60 backdrop-blur-xs px-1.5 py-0.5 text-[10px] text-white select-none">
                 <span>{timeFormatted}</span>
-                {pinned && <Pin size={10} className="text-white/80" />}
-                {isMe && <CheckCheck size={12} className="text-white" />}
+                {pinned && <Pin size={10} className="text-white/80" aria-hidden="true" />}
+                {isMe && <CheckCheck size={12} className="text-white" aria-hidden="true" />}
               </div>
-            </div>
+            </button>
           )}
 
           {/* Type: Video */}
           {message.tipo === 'video' && message.media_url && (
             <div className="relative overflow-hidden rounded-2xl border border-slate-200 bg-black shadow-xs max-w-sm">
+              {insideSenderName && <div className="bg-white px-3 pt-2 pb-1">{bodySenderName}</div>}
               <ChatVideoPlayer src={message.media_url} />
               <div className="absolute bottom-1.5 right-1.5 z-10 flex items-center gap-1 rounded-md bg-black/60 backdrop-blur-xs px-1.5 py-0.5 text-[10px] text-white select-none pointer-events-none">
                 <span>{timeFormatted}</span>
@@ -357,9 +419,14 @@ export const ChatMessageItem: React.FC<ChatMessageItemProps> = ({
           {/* Type: Sticker */}
           {message.tipo === 'sticker' && message.media_url && (
             <div className="py-1">
+              {bodySenderName}
               <img
                 src={message.media_url}
                 alt={t("Sticker")}
+                width={112}
+                height={112}
+                loading="lazy"
+                decoding="async"
                 className="h-28 w-28 object-contain"
               />
               <div className="flex items-center justify-end gap-1 text-[10px] text-slate-400 select-none">
@@ -370,8 +437,135 @@ export const ChatMessageItem: React.FC<ChatMessageItemProps> = ({
             </div>
           )}
 
-          {/* Type: Text or Caption */}
-          {Boolean(message.contenido) && message.tipo !== 'archivo' && (
+          {/* Type: Interactive Poll Card */}
+          {isPollCard && pollMatch ? (
+            <div
+              className={`w-[272px] sm:w-[288px] overflow-hidden rounded-2xl shadow-2xs ${message.reply ? '' : tailClass} ${
+                isMe
+                  ? 'bg-brand-500 text-white rounded-tr-xs'
+                  : 'bg-white border border-slate-200 text-slate-900 rounded-tl-xs'
+              }`}
+            >
+              <div className="px-3.5 pt-3 pb-2">
+                {bodySenderName}
+                <p className={`text-[15px] font-bold leading-snug pr-6 ${isMe ? 'text-white' : 'text-slate-900'}`}>
+                  {pollMatch[1]}
+                </p>
+                <div className={`mt-1 mb-3 flex items-center gap-1.5 text-[11.5px] ${isMe ? 'text-white/85' : 'text-slate-400'}`}>
+                  <CheckCircle2 size={13} className="shrink-0" />
+                  <span>{t('Selecciona una opción.')}</span>
+                </div>
+                <div className="space-y-2.5">
+                  {pollOptions.map((opt, idx) => {
+                    const vote = pollVotes[idx];
+                    const pct = totalPollVotes > 0 ? Math.round((vote.count / totalPollVotes) * 100) : 0;
+                    return (
+                      <button
+                        key={idx}
+                        type="button"
+                        onClick={() => onToggleReaction(message.id, vote.emoji)}
+                        className="w-full text-left cursor-pointer group focus:outline-none"
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="flex items-center gap-2.5 min-w-0">
+                            <span
+                              className={`flex h-[18px] w-[18px] shrink-0 items-center justify-center rounded-full border-2 transition-colors ${
+                                vote.hasMe
+                                  ? isMe
+                                    ? 'border-white bg-white text-[#F78C26]'
+                                    : 'border-[#F78C26] bg-[#F78C26] text-white'
+                                  : isMe
+                                  ? 'border-white/60 bg-transparent group-hover:border-white'
+                                  : 'border-slate-300 bg-white group-hover:border-[#F78C26]/70'
+                              }`}
+                            >
+                              {vote.hasMe && <Check size={11} strokeWidth={3} />}
+                            </span>
+                            <span className={`text-[13.5px] font-medium truncate ${isMe ? 'text-white' : 'text-slate-800'}`}>
+                              {opt}
+                            </span>
+                          </div>
+                          <div className="flex items-center gap-1.5 shrink-0">
+                            {vote.voters.length > 0 && (
+                              <div className="flex -space-x-1.5">
+                                {vote.voters.slice(0, 3).map((v) => (
+                                  <span
+                                    key={v.id}
+                                    title={v.nombre}
+                                    className={`flex h-4 w-4 items-center justify-center rounded-full overflow-hidden text-[8px] font-bold ring-[1.5px] ${
+                                      isMe ? 'ring-[#F78C26] bg-white/25 text-white' : 'ring-white bg-orange-100 text-[#F78C26]'
+                                    }`}
+                                  >
+                                    {v.avatar_url ? (
+                                      <img src={v.avatar_url} alt="" className="h-full w-full object-cover" />
+                                    ) : (
+                                      v.nombre.charAt(0).toUpperCase()
+                                    )}
+                                  </span>
+                                ))}
+                              </div>
+                            )}
+                            <span className={`text-xs font-semibold tabular-nums ${isMe ? 'text-white/95' : 'text-slate-600'}`}>
+                              {vote.count}
+                            </span>
+                          </div>
+                        </div>
+                        <div className={`mt-1.5 h-1.5 w-full overflow-hidden rounded-full ${isMe ? 'bg-white/25' : 'bg-slate-200/80'}`}>
+                          <div
+                            className={`h-full rounded-full transition-all duration-300 ${isMe ? 'bg-white' : 'bg-[#F78C26]'}`}
+                            style={{ width: `${pct}%` }}
+                          />
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+                <div className={`mt-2.5 flex items-center justify-end gap-1 text-[10px] select-none ${isMe ? 'text-white/85' : 'text-slate-400'}`}>
+                  <span>{timeFormatted}</span>
+                  {pinned && <Pin size={10} className={isMe ? 'text-white/85' : 'text-slate-400'} />}
+                  {isMe && <CheckCheck size={12} className="text-white" />}
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setPollModalOpen(true)}
+                className={`w-full border-t py-2 text-center text-[13px] font-semibold transition-colors cursor-pointer ${
+                  isMe
+                    ? 'border-white/20 text-white hover:bg-white/10'
+                    : 'border-slate-100 text-[#F78C26] hover:bg-orange-50/50'
+                }`}
+              >
+                {t('Ver votos')}
+              </button>
+            </div>
+          ) : mapMatch ? (
+            <a
+              href={mapMatch[0]}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="block w-64 overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xs transition-shadow hover:shadow-md"
+            >
+              {insideSenderName && <div className="px-3 pt-2 pb-1">{bodySenderName}</div>}
+              <div className="relative h-32 w-full bg-slate-100 overflow-hidden">
+                <iframe
+                  title={t('Ubicación actual')}
+                  src={`https://maps.google.com/maps?q=${encodeURIComponent(`${mapMatch[1]},${mapMatch[2]}`)}&z=16&output=embed`}
+                  loading="lazy"
+                  referrerPolicy="no-referrer-when-downgrade"
+                  className="h-full w-full border-0 pointer-events-none"
+                />
+              </div>
+              <div className="flex items-center justify-between gap-2 px-3 py-2">
+                <div className="min-w-0">
+                  <p className="text-xs font-semibold text-slate-800 truncate">{t('Ubicación actual')}</p>
+                </div>
+                <div className="flex items-center gap-1 text-slate-400 shrink-0">
+                  <span className="text-[10px] font-medium">{timeFormatted}</span>
+                  {isMe && <CheckCheck size={12} className="text-brand-500" />}
+                </div>
+              </div>
+            </a>
+          ) : Boolean(message.contenido) && message.tipo !== 'archivo' && (
             <div
               className={isEmojiOnly ? 'emoji-only-message py-1' : `relative ${message.reply ? '' : tailClass} rounded-2xl px-3.5 pt-2 pb-1.5 text-xs shadow-2xs break-words ${
                 message.tipo !== 'texto' ? 'mt-1.5' : ''
@@ -381,6 +575,7 @@ export const ChatMessageItem: React.FC<ChatMessageItemProps> = ({
                   : 'bg-white border border-slate-200 text-[#343e48] font-normal'
               }`}
             >
+              {bodySenderName}
               <div className="whitespace-pre-wrap leading-relaxed pr-5">
                 <EmojiText text={message.contenido || ''} size={isEmojiOnly ? getEmojiMessageSize(emojiCount) : 20} />
               </div>
@@ -395,10 +590,10 @@ export const ChatMessageItem: React.FC<ChatMessageItemProps> = ({
           )}
 
           {/* Reaction Emoji: circular badge with white background overlapping the bottom left (for non-file messages) */}
-          {Object.keys(reactionCounts).length > 0 && message.tipo !== 'archivo' && (
+          {visibleReactionEntries.length > 0 && message.tipo !== 'archivo' && (
             <div className="absolute -bottom-2.5 left-2.5 z-20">
               <div className="flex items-center gap-1 rounded-full bg-white px-1.5 py-0.5 shadow-md border border-slate-200/90 text-slate-700">
-                {Object.entries(reactionCounts).map(([emoji, { count, hasMe, names }]) => (
+                {visibleReactionEntries.map(([emoji, { count, hasMe, names }]) => (
                   <button
                     key={emoji}
                     type="button"
@@ -417,6 +612,68 @@ export const ChatMessageItem: React.FC<ChatMessageItemProps> = ({
           )}
         </div>
       </div>
+
+      {pollModalOpen && isPollCard && pollMatch && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/45 p-4"
+          onClick={() => setPollModalOpen(false)}
+        >
+          <div
+            className="w-full max-w-sm overflow-hidden rounded-2xl bg-white shadow-xl border border-slate-200"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between border-b border-slate-100 px-4 py-3">
+              <div className="min-w-0 pr-2">
+                <p className="text-sm font-bold text-slate-900 truncate">{pollMatch[1]}</p>
+                <p className="text-[11px] text-slate-400">
+                  {totalPollVotes} {totalPollVotes === 1 ? t('voto') : t('votos')}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setPollModalOpen(false)}
+                className="flex h-7 w-7 items-center justify-center rounded-full text-slate-400 hover:bg-slate-100 hover:text-slate-600 cursor-pointer"
+                aria-label={t('Cerrar')}
+              >
+                <X size={16} />
+              </button>
+            </div>
+            <div className="max-h-80 overflow-y-auto divide-y divide-slate-100 px-4 py-2">
+              {pollOptions.map((opt, idx) => {
+                const vote = pollVotes[idx];
+                return (
+                  <div key={idx} className="py-2.5">
+                    <div className="flex items-center justify-between gap-2 mb-1.5">
+                      <span className="text-xs font-semibold text-slate-800">{opt}</span>
+                      <span className="text-[11px] font-semibold text-[#F78C26] tabular-nums">
+                        {vote.count} {vote.count === 1 ? t('voto') : t('votos')}
+                      </span>
+                    </div>
+                    {vote.voters.length > 0 ? (
+                      <div className="space-y-1.5">
+                        {vote.voters.map((v) => (
+                          <div key={v.id} className="flex items-center gap-2">
+                            <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full overflow-hidden bg-orange-100 text-[10px] font-bold text-[#F78C26]">
+                              {v.avatar_url ? (
+                                <img src={v.avatar_url} alt="" className="h-full w-full object-cover" />
+                              ) : (
+                                v.nombre.charAt(0).toUpperCase()
+                              )}
+                            </span>
+                            <span className="text-xs text-slate-700 truncate">{v.nombre}</span>
+                          </div>
+                        ))}
+                      </div>
+                    ) : (
+                      <p className="text-[11px] text-slate-400">{t('Sin votos aún')}</p>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

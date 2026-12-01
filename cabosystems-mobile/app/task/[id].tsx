@@ -1,6 +1,6 @@
 import { useTranslation as useInterfaceTranslation } from '@/lib/i18n';
 import { getLocale } from '@/lib/localization';
-import React, { useCallback, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   View,
   Text,
@@ -8,12 +8,11 @@ import {
   StyleSheet,
   ScrollView,
   ActivityIndicator,
-  Alert,
+  Alert, AppState,
 } from 'react-native';
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
-  ArrowLeft,
   Play,
   CheckCircle2,
   RotateCcw,
@@ -22,13 +21,15 @@ import {
   User,
   FileText,
   ListChecks,
-  CheckSquare,
-  Square,
+  Check,
   Clock,
+  Flag,
 } from 'lucide-react-native';
 import { Colors, Spacing } from '@/constants/Theme';
 import { Button } from '@/components/ui';
-import { getTaskById, getTaskPermissions, updateTaskStatus, type TaskDetail } from '@/lib/api';
+import { AssigneeAvatar } from '@/components/AssigneeAvatar';
+import { getTaskById, getTaskPermissions, updateTaskStatus, GENERAL_TASK_PROJECT_SENTINEL, type TaskDetail } from '@/lib/api';
+import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/lib/auth';
 import { canUpdateTaskProgress } from '@/lib/taskAccess';
 import type { Subtarea } from '@/types/database';
@@ -75,23 +76,28 @@ const NEXT_STATUS: Record<
   completada: { estatus: 'en_proceso', label: 'Reabrir Tarea', icon: RotateCcw },
 };
 
-function formatDate(iso: string | null | undefined) {
-  if (!iso) return '—';
+function formatDate(iso: string | null | undefined, emptyLabel = '—') {
+  if (!iso) return emptyLabel;
   try {
+    const dateOnly = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso.trim());
+    const date = dateOnly
+      ? new Date(Date.UTC(Number(dateOnly[1]), Number(dateOnly[2]) - 1, Number(dateOnly[3]), 12, 0, 0))
+      : new Date(iso);
+    if (Number.isNaN(date.getTime())) return emptyLabel;
     return new Intl.DateTimeFormat(getLocale(), {
       timeZone: 'America/Mazatlan',
       day: '2-digit',
       month: 'short',
       year: 'numeric',
-    }).format(new Date(iso));
+    }).format(date);
   } catch {
-    return '—';
+    return emptyLabel;
   }
 }
 
 export default function TaskDetailScreen() {
   const { t: tr } = useInterfaceTranslation();
-  const { id } = useLocalSearchParams<{ id: string }>();
+  const { id, readOnly } = useLocalSearchParams<{ id: string; readOnly?: string }>();
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const { profile } = useAuth();
@@ -104,7 +110,7 @@ export default function TaskDetailScreen() {
   } | null>(null);
   const request = useRef(0);
   const savingLock = useRef(false);
-  const canProgress = canUpdateTaskProgress(task, profile);
+  const canProgress = readOnly === '1' ? false : canUpdateTaskProgress(task, profile);
 
   const load = useCallback(async () => {
     if (!id) return;
@@ -137,8 +143,27 @@ export default function TaskDetailScreen() {
 
   useFocusEffect(useCallback(() => {
     void load();
-    return () => { request.current++; };
+    const appSub = AppState.addEventListener('change', (state) => {
+      if (state === 'active') void load();
+    });
+    return () => {
+      request.current++;
+      appSub.remove();
+    };
   }, [load]));
+
+  useEffect(() => {
+    if (!id) return;
+    const channel = supabase
+      .channel(`task-detail-${id}-${Date.now()}`)
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'tareas', filter: `id=eq.${id}` },
+        () => { void load(); }
+      )
+      .subscribe();
+    return () => { supabase.removeChannel(channel); };
+  }, [id, load]);
 
   const handleStatusChange = async () => {
     if (!task || !canProgress || savingLock.current) return;
@@ -175,7 +200,7 @@ export default function TaskDetailScreen() {
       await recordTaskProgress({
         requestId: pendingProgress.requestId,
         taskId: task.id,
-        projectId: task.proyecto_id,
+        projectId: task.proyecto_id || GENERAL_TASK_PROJECT_SENTINEL,
         actorId: profile.id,
         subtaskId: subtask.id,
         subtaskCompleted: nextCompleted,
@@ -221,135 +246,125 @@ export default function TaskDetailScreen() {
   const next = NEXT_STATUS[task.estatus] ?? NEXT_STATUS.pendiente;
   const NextIcon = next.icon;
   const development = task.proyectos?.desarrollo ?? '—';
-  const villa = task.proyectos?.villa ?? task.proyectos?.unidad ?? '—';
-  const woCode = `WO-${task.id.slice(0, 6).toUpperCase()}`;
+  const villa = task.proyectos?.villa ?? task.proyectos?.unidad ?? (task.es_general ? 'General' : '—');
   const completedSubsCount = task.subtareas.filter((s) => s.completada).length;
   const totalSubsCount = task.subtareas.length;
   const historyVersion = `${task.estatus}:${task.subtareas.map(subtask => `${subtask.id}:${subtask.completada}`).join(',')}`;
+  const priorityLabel =
+    task.prioridad === 'alta' ? tr('Alta') : task.prioridad === 'baja' ? tr('Baja') : tr('Media');
+  const priorityColor =
+    task.prioridad === 'alta' ? '#DC2626' : task.prioridad === 'baja' ? '#475569' : '#D97706';
+  const priorityBg =
+    task.prioridad === 'alta' ? '#FEF2F2' : task.prioridad === 'baja' ? '#F1F5F9' : '#FFFBEB';
+  const formattedTime = task.hora_programada ? task.hora_programada.slice(0, 5) : null;
 
   return (
     <View style={styles.container}>
-      {/* Header Minimalista en Modo Claro */}
-      <View style={[styles.headerWrapper, { paddingTop: insets.top }]}>
-        <View style={styles.headerContent}>
-          <Pressable
-            onPress={() => router.back()}
-            style={({ pressed }) => [styles.backButton, pressed && { opacity: 0.7 }]}
-            accessibilityRole="button" accessibilityLabel={tr("Volver a tareas")}
-            hitSlop={10}
-          >
-            <ArrowLeft size={18} color={Colors.text} />
-          </Pressable>
-
-          <View style={styles.headerInfo}>
-            <Text style={styles.taskId}>{woCode}</Text>
-            <Text style={styles.headerTitle} numberOfLines={1}>
-              {task.titulo}
-            </Text>
-          </View>
-
-        </View>
-      </View>
-
       <ScrollView
         style={styles.content}
-        contentContainerStyle={styles.scrollContent}
+        contentContainerStyle={[styles.scrollContent, { paddingTop: insets.top + Spacing.md }]}
         showsVerticalScrollIndicator={false}
       >
-        {/* Tarjeta de Título Principal */}
-        <View style={styles.titleCard}>
-          <Text style={styles.category}>{villa}{' · ' + development}</Text>
+        <View style={styles.heroBlock}>
+          <View style={styles.chipRow}>
+            <View style={[styles.statusChip, { backgroundColor: task.estatus === 'en_proceso' ? '#FFF7ED' : task.estatus === 'completada' ? '#F0FDF4' : '#F1F5F9' }]}>
+              <View style={[styles.chipDot, { backgroundColor: meta.color }]} />
+              <Text style={[styles.chipText, { color: meta.color }]}>{tr(meta.label)}</Text>
+            </View>
+            <View style={[styles.statusChip, { backgroundColor: priorityBg }]}>
+              <Flag size={11} color={priorityColor} />
+              <Text style={[styles.chipText, { color: priorityColor }]}>{priorityLabel}</Text>
+            </View>
+          </View>
+
           <Text style={styles.title}>{task.titulo}</Text>
-        </View>
 
-        {/* Grilla de Telemetría Técnica (Estilo TailAdmin) */}
-        <View style={styles.infoGrid}>
-          <View style={styles.infoItem}>
-            <View style={styles.infoLabelRow}>
-              <MapPin size={13} color={Colors.textSecondary} />
-              <Text style={styles.infoLabel}>{tr("Villa")}</Text>
-            </View>
-            <Text style={styles.infoValue} numberOfLines={1}>
-              {villa}
-            </Text>
-          </View>
-
-          <View style={styles.infoItem}>
-            <View style={styles.infoLabelRow}>
-              <User size={13} color={Colors.textSecondary} />
-              <Text style={styles.infoLabel}>{tr("Responsable")}</Text>
-            </View>
-            <Text style={styles.infoValue} numberOfLines={1}>
-              {task.profiles?.nombre ?? '—'}
-            </Text>
-          </View>
-
-          <View style={styles.infoItem}>
-            <View style={styles.infoLabelRow}>
-              <Calendar size={13} color={Colors.textSecondary} />
-              <Text style={styles.infoLabel}>{tr("Fecha")}</Text>
-            </View>
-            <Text style={styles.infoValue} numberOfLines={1}>
-              {formatDate(task.created_at)}
-            </Text>
-          </View>
-
-          <View style={styles.infoItem}>
-            <View style={styles.infoLabelRow}>
-              <Clock size={13} color={Colors.textSecondary} />
-              <Text style={styles.infoLabel}>{tr("Estado")}</Text>
-            </View>
-            <Text style={[styles.infoValue, { color: meta.color }]} numberOfLines={1}>
-              {tr(meta.label)}
-            </Text>
+          <View style={styles.heroLocationRow}>
+            <MapPin size={14} color={Colors.primary} />
+            <Text style={styles.category}>{villa}{' · '}{development}</Text>
           </View>
         </View>
 
-        {/* Tarjeta: Detalle y Especificaciones */}
-        <View style={styles.sectionCard}>
-          <View style={styles.sectionHeader}>
-            <View style={styles.sectionIconBox}>
-              <FileText size={16} color={Colors.primary} />
+        <View style={styles.gcalCard}>
+          <View style={styles.gcalRow}>
+            <View style={styles.gcalIconBox}>
+              <Calendar size={18} color='#64748B' />
             </View>
-            <Text style={styles.sectionTitle}>{tr("Detalle y especificaciones")}</Text>
+            <View style={styles.gcalRowContent}>
+              <Text style={styles.gcalRowLabel}>{tr('Fecha')}</Text>
+              <Text style={styles.gcalRowValue}>
+                {formatDate(task.fecha_programada, tr('Sin fecha'))}
+                {formattedTime ? ` · ${formattedTime}` : ` · ${tr('Todo el día')}`}
+              </Text>
+            </View>
           </View>
-          <Text style={styles.scopeText}>
-            {task.descripcion || tr("Sin especificaciones adicionales registradas.")}
-          </Text>
+
+          <View style={styles.gcalDivider} />
+
+          <View style={styles.gcalRow}>
+            <View style={styles.gcalIconBox}>
+              {task.profiles?.nombre || task.profiles?.avatar_url ? (
+                <AssigneeAvatar
+                  name={task.profiles?.nombre}
+                  avatarUrl={task.profiles?.avatar_url}
+                  size={26}
+                />
+              ) : (
+                <User size={18} color='#64748B' />
+              )}
+            </View>
+            <View style={styles.gcalRowContent}>
+              <Text style={styles.gcalRowLabel}>{tr('Responsable')}</Text>
+              <Text style={styles.gcalRowValue} numberOfLines={1}>
+                {task.profiles?.nombre ?? '—'}
+              </Text>
+            </View>
+          </View>
+
+          <View style={styles.gcalDivider} />
+
+          <View style={styles.gcalRow}>
+            <View style={styles.gcalIconBox}>
+              <FileText size={18} color='#64748B' />
+            </View>
+            <View style={styles.gcalRowContent}>
+              <Text style={styles.gcalRowLabel}>{tr('Detalle y especificaciones')}</Text>
+              <Text style={styles.scopeText}>
+                {task.descripcion || tr('Sin especificaciones adicionales registradas.')}
+              </Text>
+            </View>
+          </View>
         </View>
 
-        {/* Tarjeta: Checklist de Actividades */}
         {totalSubsCount > 0 && (
-          <View style={styles.sectionCard}>
+          <View style={styles.gcalCard}>
             <View style={styles.checklistHeader}>
               <View style={styles.sectionHeaderNoMargin}>
-                <View style={styles.sectionIconBox}>
-                  <ListChecks size={16} color={Colors.primary} />
-                </View>
-                <Text style={styles.sectionTitle}>{tr("Actividades")}</Text>
+                <ListChecks size={18} color={Colors.primary} />
+                <Text style={styles.sectionTitle}>{tr('Actividades')}</Text>
               </View>
-              <Text style={styles.progressCount}>{completedSubsCount}/{totalSubsCount}</Text>
+              <View style={styles.progressPill}>
+                <Text style={styles.progressCount}>{completedSubsCount}/{totalSubsCount}</Text>
+              </View>
             </View>
 
             <View style={styles.checklistContainer}>
-              {task.subtareas.map((sub) => (
+              {task.subtareas.map((sub, idx) => (
                 <Pressable
                   key={sub.id}
                   style={({ pressed }) => [
                     styles.subtareaRow,
-
+                    idx > 0 && styles.subtareaRowBorder,
                     pressed && { opacity: 0.75 },
                   ]}
                   onPress={() => handleToggleSubtarea(sub)}
                   disabled={!canProgress || saving}
-                  accessibilityRole="checkbox"
+                  accessibilityRole='checkbox'
                   accessibilityState={{ checked: sub.completada, disabled: !canProgress || saving }}
                 >
-                  {sub.completada ? (
-                    <CheckSquare size={18} color="#000000" />
-                  ) : (
-                    <Square size={18} color={Colors.textSecondary} />
-                  )}
+                  <View style={[styles.gcalCheckbox, sub.completada && styles.gcalCheckboxChecked]}>
+                    {sub.completada ? <Check size={13} color='#FFFFFF' strokeWidth={3} /> : null}
+                  </View>
                   <Text
                     style={[
                       styles.subtareaText,
@@ -447,82 +462,179 @@ const styles = StyleSheet.create({
   },
   scrollContent: {
     paddingHorizontal: Spacing.md,
-    paddingTop: Spacing.md,
     paddingBottom: Spacing.xl,
     maxWidth: 960,
     width: '100%',
     alignSelf: 'center',
-    gap: Spacing.md,
+    gap: 14,
   },
-  titleCard: {
-    gap: 8, paddingTop: 8, paddingBottom: 8,
+  heroBlock: {
+    gap: 8,
+    paddingVertical: 4,
   },
-  category: {
-    fontFamily: 'Outfit_500Medium', fontSize: 14, lineHeight: 20, color: Colors.brandSlate,
+  chipRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    flexWrap: 'wrap',
   },
-  title: {
-    fontFamily: 'Outfit_600SemiBold', fontSize: 24, lineHeight: 31, color: '#000000',
+  statusChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: 999,
   },
-  infoGrid: {
-    flexDirection: 'row', flexWrap: 'wrap', columnGap: 16, rowGap: 20, paddingVertical: 8,
+  chipDot: {
+    width: 7,
+    height: 7,
+    borderRadius: 3.5,
   },
-  infoItem: {
-    flex: 1, minWidth: '45%', gap: 4,
+  chipText: {
+    fontFamily: 'Outfit_600SemiBold',
+    fontSize: 12,
   },
-  infoLabelRow: {
+  heroLocationRow: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
   },
-  infoLabel: {
-    fontFamily: 'Outfit_400Regular', fontSize: 12, color: Colors.brandSlate,
+  category: {
+    fontFamily: 'Outfit_500Medium',
+    fontSize: 13.5,
+    color: Colors.brandSlate,
   },
-  infoValue: {
-    fontFamily: 'Outfit_500Medium', fontSize: 14, lineHeight: 20, color: '#000000', marginTop: 2,
+  title: {
+    fontFamily: 'Outfit_700Bold',
+    fontSize: 22,
+    lineHeight: 29,
+    color: '#0F172A',
   },
-  sectionCard: {
-    gap: 12, paddingVertical: 12,
+  gcalCard: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    padding: 16,
   },
-  sectionHeader: {
-    flexDirection: 'row', alignItems: 'center', gap: 8,
+  gcalRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 14,
+    paddingVertical: 4,
+  },
+  gcalIconBox: {
+    width: 24,
+    height: 24,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginTop: 1,
+  },
+  gcalRowContent: {
+    flex: 1,
+    gap: 2,
+  },
+  gcalRowLabel: {
+    fontFamily: 'Outfit_500Medium',
+    fontSize: 11.5,
+    color: '#64748B',
+  },
+  gcalRowValue: {
+    fontFamily: 'Outfit_600SemiBold',
+    fontSize: 14.5,
+    color: '#0F172A',
+    lineHeight: 20,
+  },
+  gcalDivider: {
+    height: 1,
+    backgroundColor: '#F1F5F9',
+    marginVertical: 12,
   },
   sectionHeaderNoMargin: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: Spacing.xs,
+    gap: 8,
     flex: 1,
   },
-  sectionIconBox: {
-    width: 24, height: 24, justifyContent: 'center', alignItems: 'center',
-  },
   checklistHeader: {
-    flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 12,
+    paddingBottom: 8,
+    borderBottomWidth: 1,
+    borderBottomColor: '#F1F5F9',
   },
   sectionTitle: {
-    flexShrink: 1, fontFamily: 'Outfit_600SemiBold', fontSize: 15, lineHeight: 21, color: '#000000',
+    flexShrink: 1,
+    fontFamily: 'Outfit_600SemiBold',
+    fontSize: 15,
+    color: '#0F172A',
+  },
+  progressPill: {
+    backgroundColor: '#F1F5F9',
+    paddingHorizontal: 9,
+    paddingVertical: 3,
+    borderRadius: 999,
   },
   scopeText: {
-    fontFamily: 'Outfit_400Regular', fontSize: 14, color: Colors.brandSlate, lineHeight: 22,
+    fontFamily: 'Outfit_400Regular',
+    fontSize: 14,
+    color: '#334155',
+    lineHeight: 21,
   },
   checklistContainer: {
-    gap: Spacing.xs,
-    paddingTop: Spacing.xs,
+    paddingTop: 4,
   },
   subtareaRow: {
-    flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 48, paddingVertical: 12,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    minHeight: 46,
+    paddingVertical: 10,
   },
-  progressCount: { fontFamily: 'Outfit_400Regular', fontSize: 13, color: Colors.brandSlate },
+  subtareaRowBorder: {
+    borderTopWidth: 1,
+    borderTopColor: '#F8FAFC',
+  },
+  gcalCheckbox: {
+    width: 20,
+    height: 20,
+    borderRadius: 6,
+    borderWidth: 1.5,
+    borderColor: '#CBD5E1',
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: '#FFFFFF',
+  },
+  gcalCheckboxChecked: {
+    borderColor: Colors.primary,
+    backgroundColor: Colors.primary,
+  },
+  progressCount: {
+    fontFamily: 'Outfit_600SemiBold',
+    fontSize: 12,
+    color: '#475569',
+  },
   subtareaText: {
     fontFamily: 'Outfit_500Medium',
-    fontSize: 13,
-    color: Colors.text,
+    fontSize: 14,
+    color: '#0F172A',
     flex: 1,
   },
   subtareaTextCompleted: {
     textDecorationLine: 'line-through',
-    color: Colors.textMuted,
+    color: '#94A3B8',
   },
   footer: {
-    paddingHorizontal: Spacing.md, paddingTop: Spacing.sm, backgroundColor: '#FFFFFF', maxWidth: 960, width: '100%', alignSelf: 'center',
+    paddingHorizontal: Spacing.md,
+    paddingTop: Spacing.sm,
+    backgroundColor: '#FFFFFF',
+    borderTopWidth: 1,
+    borderTopColor: '#F1F5F9',
+    maxWidth: 960,
+    width: '100%',
+    alignSelf: 'center',
   },
 });

@@ -12,6 +12,47 @@ import type {
 } from '@/types/database';
 
 /**
+ * Lee un archivo local (file://) o un URI del portapapeles/selector (content://)
+ * como ArrayBuffer. Los content:// no se pueden abrir directo con File: se
+ * copian primero a la caché de la app, que sí tiene permiso de lectura.
+ */
+async function readUriAsArrayBuffer(uri: string): Promise<ArrayBuffer> {
+  if (/^https?:/i.test(uri)) return (await fetch(uri)).arrayBuffer();
+
+  const { File } = await import('expo-file-system');
+  if (/^file:/i.test(uri)) {
+    try {
+      return await new File(uri).arrayBuffer();
+    } catch {
+      // El archivo pudo venir de otra app sin permiso: se copia a caché abajo.
+    }
+  }
+
+  const Legacy = await import('expo-file-system/legacy');
+  const cacheDir = Legacy.cacheDirectory;
+  if (!cacheDir) throw new Error('No hay carpeta de caché disponible.');
+  const target = `${cacheDir}chat_upload_${Date.now()}_${Math.random().toString(36).slice(2)}`;
+
+  try {
+    await Legacy.copyAsync({ from: uri, to: target });
+  } catch (copyError) {
+    // Último recurso para URIs que expone el sistema vía fetch (p. ej. blob:).
+    if (/^(https?|blob|data):/i.test(uri)) return (await fetch(uri)).arrayBuffer();
+    throw copyError;
+  }
+
+  try {
+    return await new File(target).arrayBuffer();
+  } finally {
+    try {
+      new File(target).delete();
+    } catch {
+      // Limpieza best-effort de la caché.
+    }
+  }
+}
+
+/**
  * Sube un archivo multimedia (imagen, video o sticker) al bucket de Supabase Storage
  */
 export async function uploadChatMedia(
@@ -35,9 +76,7 @@ export async function uploadChatMedia(
     }
     const fileName = `${folder}/${Date.now()}_${Math.random().toString(36).substring(7)}.${ext}`;
 
-    const buffer = /^(file|content):/.test(uri)
-      ? await new (await import('expo-file-system')).File(uri).arrayBuffer()
-      : await (await fetch(uri)).arrayBuffer();
+    const buffer = await readUriAsArrayBuffer(uri);
     if (buffer.byteLength > 50 * 1024 * 1024) throw new Error('El archivo supera 50 MB.');
 
     const { data, error } = await supabase.storage
@@ -95,13 +134,16 @@ export async function getMyChatGroups(userId: string): Promise<ChatGroup[]> {
     const { data: authData } = await supabase.auth.getUser();
     const effectiveUserId = authData?.user?.id || userId;
 
-    // 1. Obtener membresías del usuario y grupos donde sea creador
-    const [memberships, createdGroups] = await Promise.all([
+    // 1. Obtener perfil para verificar si es Super Admin (rol === 'admin'), membresías y grupos donde sea creador
+    const [{ data: profile }, memberships, createdGroups] = await Promise.all([
+      supabase.from('profiles').select('rol').eq('id', effectiveUserId).maybeSingle(),
       allChatRows<{ grupo_id: string; rol: ChatMemberRole }>(offset => supabase.from('chat_miembros')
         .select('grupo_id, rol').eq('profile_id', effectiveUserId).order('id').range(offset, offset + 499)),
       allChatRows<{ id: string }>(offset => supabase.from('chat_grupos')
         .select('id').eq('creado_por', effectiveUserId).order('id').range(offset, offset + 499)),
     ]);
+
+    const isSuperAdmin = profile?.rol === 'admin';
 
     const roleMap = new Map<string, ChatMemberRole>();
     for (const m of memberships) {
@@ -117,53 +159,60 @@ export async function getMyChatGroups(userId: string): Promise<ChatGroup[]> {
       new Set([...memberships.map((m) => m.grupo_id), ...createdGroups.map((g) => g.id)])
     );
 
-    if (allGroupIds.length === 0) { chatGroupsCache[effectiveUserId] = { data: [], timestamp: Date.now() }; return []; }
+    if (!isSuperAdmin && allGroupIds.length === 0) { chatGroupsCache[effectiveUserId] = { data: [], timestamp: Date.now() }; return []; }
 
-    // Query in bounded ID batches so no group's membership is dropped by a server row limit.
-    const groups: ChatGroup[] = [];
-    for (let offset = 0; offset < allGroupIds.length; offset += 200) {
-      const { data, error } = await supabase.from('chat_grupos').select('*, proyecto:proyectos(id, desarrollo, villa)').in('id', allGroupIds.slice(offset, offset + 200)).order('created_at', { ascending: false });
-      if (error) throw error;
-      groups.push(...(data ?? []));
-    }
-
-    // 3. Para cada grupo, buscar miembros_count y último mensaje
-    const enhancedGroups: ChatGroup[] = [];
-    for (let offset = 0; offset < groups.length; offset += 4) {
-      enhancedGroups.push(...await Promise.all(groups.slice(offset, offset + 4).map(async (g) => {
-        // Miembros count
-        const { count, error: countError } = await supabase
-          .from('chat_miembros')
-          .select('*', { count: 'exact', head: true })
-          .eq('grupo_id', g.id);
-
-        // Último mensaje
-        if (countError) throw countError;
-        const { data: lastMsg, error: messageError } = await supabase
-          .from('chat_mensajes')
-          .select('*, profiles(nombre)')
-          .eq('grupo_id', g.id)
+    // Query in bounded ID batches with embedded counts and latest message to avoid N+1 queries.
+    type EmbeddedChatGroupRow = ChatGroup & {
+      member_totals?: Array<{ count?: number }>;
+      latest_messages?: ChatMessage[];
+      my_pins?: Array<{ pinned_at?: string | null }>;
+    };
+    const groupSelect = '*, proyecto:proyectos(id, desarrollo, villa), member_totals:chat_miembros(count), latest_messages:chat_mensajes(*, profiles(nombre)), my_pins:chat_pinned_groups(pinned_at)';
+    const groups: EmbeddedChatGroupRow[] = [];
+    if (isSuperAdmin) {
+      for (let offset = 0; ; offset += 200) {
+        const { data, error } = await supabase
+          .from('chat_grupos')
+          .select(groupSelect)
+          .order('created_at', { referencedTable: 'latest_messages', ascending: false })
+          .order('id', { referencedTable: 'latest_messages', ascending: false })
+          .limit(1, { referencedTable: 'latest_messages' })
           .order('created_at', { ascending: false })
-          .limit(1)
-          .maybeSingle();
-
-        if (messageError) throw messageError;
-
-        return {
-          ...g,
-          miembros_count: count ?? 1,
-          ultimo_mensaje: (lastMsg as ChatMessage) || null,
-          mi_rol: roleMap.get(g.id) || (g.creado_por === effectiveUserId ? 'admin' : 'miembro'),
-        };
-      })));
+          .range(offset, offset + 199);
+        if (error) throw error;
+        const rows = (data ?? []) as unknown as EmbeddedChatGroupRow[];
+        groups.push(...rows);
+        if (rows.length < 200) break;
+      }
+    } else {
+      for (let offset = 0; offset < allGroupIds.length; offset += 200) {
+        const { data, error } = await supabase
+          .from('chat_grupos')
+          .select(groupSelect)
+          .in('id', allGroupIds.slice(offset, offset + 200))
+          .order('created_at', { referencedTable: 'latest_messages', ascending: false })
+          .order('id', { referencedTable: 'latest_messages', ascending: false })
+          .limit(1, { referencedTable: 'latest_messages' })
+          .order('created_at', { ascending: false });
+        if (error) throw error;
+        groups.push(...((data ?? []) as unknown as EmbeddedChatGroupRow[]));
+      }
     }
 
-    // Ordenar grupos: los que tienen mensaje más reciente van arriba
-    enhancedGroups.sort((a, b) => {
-      const timeA = a.ultimo_mensaje?.created_at || a.created_at;
-      const timeB = b.ultimo_mensaje?.created_at || b.created_at;
-      return new Date(timeB).getTime() - new Date(timeA).getTime();
+    const enhancedGroups: ChatGroup[] = groups.map(({ member_totals, latest_messages, my_pins, ...g }) => {
+      const pinnedAt = my_pins?.[0]?.pinned_at || null;
+      return {
+        ...g,
+        archivado: Boolean(g.archivado),
+        is_pinned: Boolean(pinnedAt),
+        pinned_at: pinnedAt,
+        miembros_count: member_totals?.[0]?.count ?? 1,
+        ultimo_mensaje: (latest_messages?.[0] as ChatMessage) || null,
+        mi_rol: roleMap.get(g.id) || (isSuperAdmin || g.creado_por === effectiveUserId ? 'admin' : 'miembro'),
+      };
     });
+
+    sortChatGroups(enhancedGroups);
 
     chatGroupsCache[effectiveUserId] = {
       data: enhancedGroups,
@@ -196,12 +245,20 @@ export async function getChatGroupDetails(
   if (grpError && grpError.code !== 'PGRST116') throw grpError;
   if (!group) return null;
 
-  const { data: member } = await supabase
-    .from('chat_miembros')
-    .select('rol')
-    .eq('grupo_id', groupId)
-    .eq('profile_id', effectiveUserId)
-    .maybeSingle();
+  const [{ data: member }, { data: pinRow }] = await Promise.all([
+    supabase
+      .from('chat_miembros')
+      .select('rol')
+      .eq('grupo_id', groupId)
+      .eq('profile_id', effectiveUserId)
+      .maybeSingle(),
+    supabase
+      .from('chat_pinned_groups')
+      .select('pinned_at')
+      .eq('grupo_id', groupId)
+      .eq('profile_id', effectiveUserId)
+      .maybeSingle(),
+  ]);
 
   const { count } = await supabase
     .from('chat_miembros')
@@ -210,6 +267,9 @@ export async function getChatGroupDetails(
 
   return {
     ...group,
+    archivado: Boolean(group.archivado),
+    is_pinned: Boolean(pinRow?.pinned_at),
+    pinned_at: pinRow?.pinned_at ?? null,
     miembros_count: count ?? 1,
     mi_rol: member?.rol || (group.creado_por === effectiveUserId ? 'admin' : 'miembro'),
   };
@@ -253,7 +313,7 @@ export async function getGroupMessages(
 ): Promise<ChatMessage[]> {
   const { data, error } = await supabase
     .from('chat_mensajes')
-    .select('*, profiles(*), reacciones:chat_reacciones(*, profiles(nombre))')
+    .select('*, profiles(*), reacciones:chat_reacciones(*, profiles(nombre, avatar_url))')
     .eq('grupo_id', groupId)
     .order('created_at', { ascending: false })
     .limit(limit);
@@ -269,7 +329,7 @@ export async function getGroupMessagePage(
   limit = 100,
 ): Promise<ChatMessage[]> {
   let query = supabase.from('chat_mensajes')
-    .select('*, profiles(*), reacciones:chat_reacciones(*, profiles(nombre))')
+    .select('*, profiles(*), reacciones:chat_reacciones(*, profiles(nombre, avatar_url))')
     .eq('grupo_id', groupId)
     .order('created_at', { ascending: false }).order('id', { ascending: false }).limit(limit);
   if (before) query = query.or(`created_at.lt.${before.created_at},and(created_at.eq.${before.created_at},id.lt.${before.id})`);
@@ -288,7 +348,7 @@ async function hydrateChatReplies(messages: ChatMessage[]): Promise<ChatMessage[
 }
 
 export async function getChatMessage(id: string): Promise<ChatMessage | null> {
-  const { data, error } = await supabase.from('chat_mensajes').select('*, profiles(*), reacciones:chat_reacciones(*, profiles(nombre))').eq('id', id).maybeSingle();
+  const { data, error } = await supabase.from('chat_mensajes').select('*, profiles(*), reacciones:chat_reacciones(*, profiles(nombre, avatar_url))').eq('id', id).maybeSingle();
   if (error) throw error;
   return data ? (await hydrateChatReplies([data as ChatMessage]))[0] : null;
 }
@@ -465,6 +525,8 @@ export async function sendChatMessage(params: {
   mediaUri?: string | null;
   mediaMeta?: ChatMessage['media_meta'];
   reply_to_id?: string | null;
+  /** Evita una notificación push por cada adjunto de un mismo lote. */
+  silent?: boolean;
 }): Promise<ChatMessage> {
   let media_url: string | null = null;
   let media_thumbnail_url: string | undefined;
@@ -509,21 +571,23 @@ export async function sendChatMessage(params: {
   if (error) throw error;
 
   // Disparar notificaciones push a los integrantes del grupo (segundo plano, sin bloquear)
-  supabase.functions
-    .invoke('chat-push-notifications', {
-      body: {
-        record: {
-          id: data.id,
-          grupo_id: params.grupo_id,
-          remitente_id: params.remitente_id,
-          tipo: params.tipo,
-          contenido: params.contenido || null,
+  if (!params.silent) {
+    supabase.functions
+      .invoke('chat-push-notifications', {
+        body: {
+          record: {
+            id: data.id,
+            grupo_id: params.grupo_id,
+            remitente_id: params.remitente_id,
+            tipo: params.tipo,
+            contenido: params.contenido || null,
+          },
         },
-      },
-    })
-    .catch((err) => {
-      console.warn('Push notification dispatch error:', err);
-    });
+      })
+      .catch((err) => {
+        console.warn('Push notification dispatch error:', err);
+      });
+  }
 
   return data as ChatMessage;
 }
@@ -629,6 +693,80 @@ export interface ChatGroupTaskActivityItem {
   evidence_url?: string | null;
   captured_at: string;
   accepted_at: string;
+}
+
+export function sortChatGroups(groups: ChatGroup[]): ChatGroup[] {
+  return groups.sort((a, b) => {
+    const pinnedDiff = Number(Boolean(b.is_pinned)) - Number(Boolean(a.is_pinned));
+    if (pinnedDiff !== 0) return pinnedDiff;
+    if (a.is_pinned && b.is_pinned) {
+      const pinTimeA = Date.parse(a.pinned_at || '') || 0;
+      const pinTimeB = Date.parse(b.pinned_at || '') || 0;
+      if (pinTimeB !== pinTimeA) return pinTimeB - pinTimeA;
+    }
+    const timeA = Date.parse(a.ultimo_mensaje?.created_at || a.created_at || '') || 0;
+    const timeB = Date.parse(b.ultimo_mensaje?.created_at || b.created_at || '') || 0;
+    return timeB - timeA || a.id.localeCompare(b.id);
+  });
+}
+
+function patchCachedGroup(userId: string, groupId: string, patch: Partial<ChatGroup>) {
+  const entry = chatGroupsCache[userId];
+  if (!entry) return;
+  const next = entry.data.map((g) => (g.id === groupId ? { ...g, ...patch } : g));
+  sortChatGroups(next);
+  chatGroupsCache[userId] = { data: next, timestamp: Date.now() };
+}
+
+export async function pinChatGroup(groupId: string, userId: string): Promise<string> {
+  const { data: authData } = await supabase.auth.getUser();
+  const effectiveUserId = authData?.user?.id || userId;
+  const pinnedAt = new Date().toISOString();
+  const { error } = await supabase
+    .from('chat_pinned_groups')
+    .upsert(
+      { grupo_id: groupId, profile_id: effectiveUserId, pinned_at: pinnedAt },
+      { onConflict: 'grupo_id,profile_id' }
+    );
+  if (error) throw error;
+  patchCachedGroup(effectiveUserId, groupId, { is_pinned: true, pinned_at: pinnedAt });
+  return pinnedAt;
+}
+
+export async function unpinChatGroup(groupId: string, userId: string): Promise<void> {
+  const { data: authData } = await supabase.auth.getUser();
+  const effectiveUserId = authData?.user?.id || userId;
+  const { error } = await supabase
+    .from('chat_pinned_groups')
+    .delete()
+    .eq('grupo_id', groupId)
+    .eq('profile_id', effectiveUserId);
+  if (error) throw error;
+  patchCachedGroup(effectiveUserId, groupId, { is_pinned: false, pinned_at: null });
+}
+
+export async function setChatGroupArchived(
+  groupId: string,
+  archived: boolean,
+  actorId?: string
+): Promise<void> {
+  const nowIso = archived ? new Date().toISOString() : null;
+  const { error } = await supabase
+    .from('chat_grupos')
+    .update({
+      archivado: archived,
+      archivado_at: nowIso,
+      archivado_por: archived ? actorId || null : null,
+    })
+    .eq('id', groupId);
+  if (error) throw error;
+  for (const uid of Object.keys(chatGroupsCache)) {
+    patchCachedGroup(uid, groupId, {
+      archivado: archived,
+      archivado_at: nowIso,
+      archivado_por: archived ? actorId || null : null,
+    });
+  }
 }
 
 /**

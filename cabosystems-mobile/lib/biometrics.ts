@@ -1,8 +1,10 @@
 import { translateCurrent } from './localization';
 import * as LocalAuthentication from 'expo-local-authentication';
 import * as SecureStore from 'expo-secure-store';
+import NetInfo from '@react-native-community/netinfo';
 import { Platform } from 'react-native';
 import { supabase } from './supabase';
+import { isOfflineNetworkError } from './offlineAuth';
 
 const BIOMETRICS_ENABLED_KEY = 'csy_biometrics_enabled';
 const BIOMETRICS_EMAIL_KEY = 'csy_biometrics_email';
@@ -253,7 +255,8 @@ export async function authenticateWithBiometrics(
  * Ejecuta el inicio de sesión biométrico completo usando credenciales o refresh token.
  */
 export async function performBiometricLogin(
-  signInWithEmail: (e: string, p: string) => Promise<{ error: Error | null }>
+  signInWithEmail: (e: string, p: string) => Promise<{ error: Error | null }>,
+  signInOffline?: (email: string) => Promise<{ error: Error | null }>,
 ): Promise<{ success: boolean; error?: string }> {
   const creds = await getBiometricCredentials();
   if (!creds) {
@@ -266,23 +269,36 @@ export async function performBiometricLogin(
     return { success: false, error: auth.error };
   }
 
-  // 1. Si tenemos contraseña guardada, autenticar directamente
+  // 1. Si tenemos contraseña guardada, autenticar (soporta modo online y offline)
   if (creds.password) {
     const { error } = await signInWithEmail(creds.email, creds.password);
-    if (error) {
-      return { success: false, error: error.message };
+    if (!error) return { success: true };
+    if (signInOffline && isOfflineNetworkError(error)) {
+      const offlineResult = await signInOffline(creds.email);
+      if (!offlineResult.error) return { success: true };
     }
-    return { success: true };
+    return { success: false, error: error.message };
   }
 
-  // 2. Si tenemos refresh token, refrescar la sesión en Supabase
+  // 2. Si tenemos refresh token, verificar conectividad y refrescar o desbloquear offline
   if (creds.refreshToken) {
     try {
+      const net = await NetInfo.fetch().catch(() => null);
+      const offline = net?.isConnected === false || net?.isInternetReachable === false;
+      if (offline && signInOffline) {
+        const offlineResult = await signInOffline(creds.email);
+        if (!offlineResult.error) return { success: true };
+      }
+
       const { data, error } = await supabase.auth.refreshSession({
         refresh_token: creds.refreshToken,
       });
 
       if (error || !data.session) {
+        if (signInOffline && (isOfflineNetworkError(error) || offline)) {
+          const offlineResult = await signInOffline(creds.email);
+          if (!offlineResult.error) return { success: true };
+        }
         return {
           success: false,
           error: 'La sesión biométrica expiró. Por favor ingresa con tu contraseña una vez para renovarla.',
@@ -299,8 +315,17 @@ export async function performBiometricLogin(
 
       return { success: true };
     } catch (err: any) {
+      if (signInOffline && isOfflineNetworkError(err)) {
+        const offlineResult = await signInOffline(creds.email);
+        if (!offlineResult.error) return { success: true };
+      }
       return { success: false, error: err?.message || 'Error al restaurar sesión biométrica.' };
     }
+  }
+
+  if (signInOffline) {
+    const offlineResult = await signInOffline(creds.email);
+    if (!offlineResult.error) return { success: true };
   }
 
   return { success: false, error: 'Credenciales incompletas para acceso biométrico.' };

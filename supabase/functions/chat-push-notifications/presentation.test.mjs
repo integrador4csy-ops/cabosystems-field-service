@@ -38,9 +38,11 @@ test('missing or invalid photos preserve a deliverable text notification', () =>
   }
 });
 
-test('attachments have readable previews and retain captions', () => {
-  assert.equal(buildChatNotification({ ...base, messageType: 'imagen', content: 'Avance de obra' }).body, 'Carlos: 📷 Foto · Avance de obra');
-  assert.equal(buildChatNotification({ ...base, messageType: 'video', content: null }).body, 'Carlos: 🎥 Video');
+test('attachments have readable emoji-free previews and retain captions', () => {
+  assert.equal(buildChatNotification({ ...base, messageType: 'imagen', content: 'Avance de obra' }).body, 'Carlos: Foto · Avance de obra');
+  assert.equal(buildChatNotification({ ...base, messageType: 'video', content: null }).body, 'Carlos: Video');
+  assert.equal(buildChatNotification({ ...base, messageType: 'audio', content: null }).body, 'Carlos: Nota de voz');
+  assert.equal(buildChatNotification({ ...base, messageType: 'documento', content: 'Plano.pdf' }).body, 'Carlos: Documento · Plano.pdf');
   assert.equal(buildChatNotification({ ...base, messageType: 'sticker', content: null }).body, 'Carlos: Sticker');
 });
 

@@ -20,31 +20,35 @@ const { createChatRefreshQueue } = load('chatRefreshQueue');
 const deferred = () => { let resolve; const promise = new Promise(ok => { resolve = ok; }); return { promise, resolve }; };
 const tick = () => new Promise(resolve => setTimeout(resolve, 10));
 
-test('20 chat groups use three HTTP queries with per-group limits, counts and empty groups', async () => {
+test('20 chat groups use four HTTP queries with per-group limits, counts, pins and empty groups', async () => {
   const requests = [];
   const groups = Array.from({ length: 20 }, (_, index) => ({
     id: `group-${index}`, creado_por: 'user', created_at: '2026-01-01',
     member_totals: [{ count: index }],
     latest_messages: index ? [{ id: `message-${index}`, created_at: `2026-01-${String(index + 1).padStart(2, '0')}` }] : [],
+    my_pins: index === 1 ? [{ pinned_at: '2026-02-01T00:00:00Z' }] : [],
   }));
   const supabase = createClient('https://example.supabase.co', 'public-test-key', {
     auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
     global: { fetch: async (input) => {
       const url = new URL(input);
       requests.push(url);
-      const data = url.pathname.endsWith('chat_miembros') ? [{ grupo_id: 'group-1', rol: 'miembro' }]
+      const data = url.pathname.endsWith('profiles') ? { rol: 'tecnico' }
+        : url.pathname.endsWith('chat_miembros') ? [{ grupo_id: 'group-1', rol: 'miembro' }]
         : url.searchParams.get('select') === 'id' ? groups.map(group => ({ id: group.id })) : groups;
       return new Response(JSON.stringify(data), { headers: { 'Content-Type': 'application/json' } });
     } },
   });
   const { getMyChatGroups } = load('chatApi', { './supabase': { supabase } });
   const result = await getMyChatGroups('user');
-  assert.equal(requests.length, 3);
+  assert.equal(requests.length, 4);
   const query = requests.find(url => url.searchParams.has('latest_messages.limit'));
   assert.equal(query.searchParams.get('latest_messages.limit'), '1');
   assert.equal(query.searchParams.get('latest_messages.order'), 'created_at.desc,id.desc');
   assert.match(query.searchParams.get('select'), /member_totals:chat_miembros\(count\)/);
-  assert.equal(result[0].id, 'group-19');
+  assert.match(query.searchParams.get('select'), /my_pins:chat_pinned_groups\(pinned_at\)/);
+  assert.equal(result[0].id, 'group-1');
+  assert.equal(result[1].id, 'group-19');
   assert.equal(result.find(group => group.id === 'group-1').mi_rol, 'miembro');
   assert.equal(result.find(group => group.id === 'group-2').miembros_count, 2);
   assert.equal(result.at(-1).ultimo_mensaje, null);

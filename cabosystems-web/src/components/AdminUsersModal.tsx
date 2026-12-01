@@ -15,6 +15,7 @@ import {
   Clock,
   UserX,
   UserCheck,
+  UserMinus,
   Search,
   AlertCircle,
   AlertTriangle,
@@ -405,42 +406,90 @@ export const AdminUsersModal: React.FC<AdminUsersModalProps> = ({
     });
   };
 
-  // 3. Reactivar usuario
-  const handleReactivateUser = async (user: Profile) => {
-    try {
-      const { data: rpcData, error: rpcErr } = await supabase.rpc('admin_reactivar_colaborador', {
-        p_user_id: user.id,
-      });
+  // 2.5. Suspender colaborador
+  const handleSuspendUser = (user: Profile) => {
+    setConfirmModal({
+      isOpen: true,
+      title: t("¿Suspender Colaborador?"),
+      message: t("¿Estás seguro de que deseas suspender a {value0}? El colaborador no podrá acceder a la plataforma ni a la aplicación móvil hasta que sea reactivado.", { value0: user.nombre || user.email || 'este usuario' }),
+      confirmLabel: t("Sí, Suspender"),
+      confirmVariant: 'warning',
+      onConfirm: async () => {
+        try {
+          const { data: rpcData, error: rpcErr } = await supabase.rpc('admin_suspender_colaborador', {
+            p_user_id: user.id,
+          });
 
-      if (rpcErr || (rpcData && !rpcData.success)) {
-        const { error: directErr } = await supabase
-          .from('profiles')
-          .update({ activo: true })
-          .eq('id', user.id);
+          if (rpcErr || (rpcData && !rpcData.success)) {
+            const { error: directErr } = await supabase
+              .from('profiles')
+              .update({ activo: false })
+              .eq('id', user.id);
 
-        if (directErr) {
-          throw new Error(rpcErr?.message || directErr.message);
+            if (directErr) throw new Error(rpcErr?.message || directErr.message);
+          }
+
+          setProfiles((prev) =>
+            prev.map((p) => (p.id === user.id ? { ...p, activo: false } : p))
+          );
+          setGlobalBanner({
+            type: 'success',
+            text: t("El colaborador {value0} ha sido suspendido.", { value0: user.nombre || user.email || 'seleccionado' }),
+          });
+          loadData();
+          onUserListChanged?.();
+        } catch (err: any) {
+          console.error('Error suspendiendo usuario:', err);
+          setGlobalBanner({
+            type: 'error',
+            text: t("Error al suspender colaborador: {value0}", { value0: err?.message || err }),
+          });
         }
-      }
+      },
+    });
+  };
 
-      setProfiles((prev) =>
-        prev.map((p) => (p.id === user.id ? { ...p, activo: true } : p))
-      );
+  // 3. Reactivar usuario
+  const handleReactivateUser = (user: Profile) => {
+    setConfirmModal({
+      isOpen: true,
+      title: t("¿Reactivar Colaborador?"),
+      message: t("¿Estás seguro de que deseas reactivar el acceso de {value0}? Podrá volver a iniciar sesión y utilizar todas las funciones del sistema.", { value0: user.nombre || user.email || 'este usuario' }),
+      confirmLabel: t("Sí, Reactivar"),
+      confirmVariant: 'warning',
+      onConfirm: async () => {
+        try {
+          const { data: rpcData, error: rpcErr } = await supabase.rpc('admin_reactivar_colaborador', {
+            p_user_id: user.id,
+          });
 
-      setGlobalBanner({
-        type: 'success',
-        text: t("Acceso reactivado para {value0}.", { value0: user.nombre || 'el colaborador' }),
-      });
+          if (rpcErr || (rpcData && !rpcData.success)) {
+            const { error: directErr } = await supabase
+              .from('profiles')
+              .update({ activo: true })
+              .eq('id', user.id);
 
-      loadData();
-      onUserListChanged?.();
-    } catch (err: any) {
-      console.error('Error reactivando usuario:', err);
-      setGlobalBanner({
-        type: 'error',
-        text: t("Error al reactivar usuario: {value0}", { value0: err?.message || err }),
-      });
-    }
+            if (directErr) throw new Error(rpcErr?.message || directErr.message);
+          }
+
+          setProfiles((prev) =>
+            prev.map((p) => (p.id === user.id ? { ...p, activo: true } : p))
+          );
+          setGlobalBanner({
+            type: 'success',
+            text: t("Acceso reactivado para {value0}.", { value0: user.nombre || 'el colaborador' }),
+          });
+          loadData();
+          onUserListChanged?.();
+        } catch (err: any) {
+          console.error('Error reactivando usuario:', err);
+          setGlobalBanner({
+            type: 'error',
+            text: t("Error al reactivar usuario: {value0}", { value0: err?.message || err }),
+          });
+        }
+      },
+    });
   };
 
   // 4. Revocar invitación pendiente y anular enlace
@@ -521,8 +570,8 @@ export const AdminUsersModal: React.FC<AdminUsersModalProps> = ({
               </p>
             </div>
           </div>
-          <button className="admin-modal-close" onClick={onClose} title="Cerrar modal">
-            <X size={18} />
+          <button type="button" className="admin-modal-close" onClick={onClose} aria-label={t("Cerrar")} title="Cerrar modal">
+            <X size={18} aria-hidden="true" />
           </button>
         </div>
 
@@ -574,10 +623,12 @@ export const AdminUsersModal: React.FC<AdminUsersModalProps> = ({
               )}
               <span className="admin-banner-text">{globalBanner.text}</span>
               <button
+                type="button"
                 className="admin-banner-close"
+                aria-label={t("Cerrar")}
                 onClick={() => setGlobalBanner(null)}
               >
-                <X size={14} />
+                <X size={14} aria-hidden="true" />
               </button>
             </div>
           )}
@@ -594,28 +645,31 @@ export const AdminUsersModal: React.FC<AdminUsersModalProps> = ({
                   onChange={(e) => setSearchQuery(e.target.value)}
                 />
                 {searchQuery && (
-                  <button className="clear-search" onClick={() => setSearchQuery('')}>
-                    <X size={13} />
+                  <button type="button" className="clear-search" aria-label={t("Limpiar búsqueda")} onClick={() => setSearchQuery('')}>
+                    <X size={13} aria-hidden="true" />
                   </button>
                 )}
                 <button
+                  type="button"
                   className="refresh-btn"
                   onClick={loadData}
                   disabled={loading}
+                  aria-label={t("Recargar datos")}
                   title={t("Recargar datos")}
                 >
-                  <RefreshCw size={14} className={loading ? 'spin' : ''} />
+                  <RefreshCw size={14} aria-hidden="true" className={loading ? 'spin' : ''} />
                 </button>
               </div>
 
               <div className="admin-users-table-wrapper">
                 <table className="admin-users-table">
+                  <caption className="sr-only">{t("Colaboradores")}</caption>
                   <thead>
                     <tr>
-                      <th>{t("Colaborador")}</th>
-                      <th>Rol</th>
-                      <th>{t("Estatus")}</th>
-                      <th style={{ textAlign: 'right' }}>{t("Acciones de Control")}</th>
+                      <th scope="col">{t("Colaborador")}</th>
+                      <th scope="col">Rol</th>
+                      <th scope="col">{t("Estatus")}</th>
+                      <th scope="col" style={{ textAlign: 'right' }}>{t("Acciones de Control")}</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -659,8 +713,8 @@ export const AdminUsersModal: React.FC<AdminUsersModalProps> = ({
                               </span>
                             </td>
                             <td>
-                              <span className={`status-tag ${isInactive ? 'inactive' : 'active'}`}>
-                                {isInactive ? t("Inactivo / Expulsado") : t("Activo")}
+                              <span className={`status-tag ${isInactive ? 'suspended' : 'active'}`}>
+                                {isInactive ? t("Suspendido") : t("Activo")}
                               </span>
                             </td>
                             <td>
@@ -674,7 +728,7 @@ export const AdminUsersModal: React.FC<AdminUsersModalProps> = ({
                                   <span>{t("Editar")}</span>
                                 </button>
 
-                                {isInactive && (
+                                {isInactive ? (
                                   <button
                                     className="action-btn reactivate"
                                     onClick={() => handleReactivateUser(user)}
@@ -682,6 +736,15 @@ export const AdminUsersModal: React.FC<AdminUsersModalProps> = ({
                                   >
                                     <UserCheck size={13} />
                                     <span>{t("Reactivar")}</span>
+                                  </button>
+                                ) : (
+                                  <button
+                                    className="action-btn suspend"
+                                    onClick={() => handleSuspendUser(user)}
+                                    title={t("Suspender acceso del colaborador")}
+                                  >
+                                    <UserMinus size={13} />
+                                    <span>{t("Suspender")}</span>
                                   </button>
                                 )}
 
@@ -719,13 +782,14 @@ export const AdminUsersModal: React.FC<AdminUsersModalProps> = ({
 
               <div className="admin-users-table-wrapper">
                 <table className="admin-users-table">
+                  <caption className="sr-only">{t("Invitaciones")}</caption>
                   <thead>
                     <tr>
-                      <th>{t("Correo Invitado")}</th>
-                      <th>{t("Rol Asignado")}</th>
-                      <th>{t("Fecha")}</th>
-                      <th>{t("Estatus")}</th>
-                      <th style={{ textAlign: 'right' }}>{t("Enlace / Acciones")}</th>
+                      <th scope="col">{t("Correo Invitado")}</th>
+                      <th scope="col">{t("Rol Asignado")}</th>
+                      <th scope="col">{t("Fecha")}</th>
+                      <th scope="col">{t("Estatus")}</th>
+                      <th scope="col" style={{ textAlign: 'right' }}>{t("Enlace / Acciones")}</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -947,7 +1011,7 @@ export const AdminUsersModal: React.FC<AdminUsersModalProps> = ({
                     className={`toggle-pill ${editActivo ? 'active' : 'inactive'}`}
                     onClick={() => setEditActivo(!editActivo)}
                   >
-                    {editActivo ? t("Permitido (Activo)") : t("Bloqueado (Inactivo)")}
+                    {editActivo ? t("Permitido (Activo)") : t("Suspendido (Sin acceso)")}
                   </button>
                 </div>
               </div>

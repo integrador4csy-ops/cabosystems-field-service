@@ -834,67 +834,40 @@ export default function CheckinScreen({ embedded = false }: { embedded?: boolean
           <View style={styles.infoSection}>
             {/* Contexto de la Villa / Proyecto */}
             <View style={styles.taskCard}>
-              <View style={styles.taskCardHeader}>
-                <View style={styles.taskCardIconBox}>
-                  <Building size={20} color={Colors.primary} />
+              <View style={styles.taskCardTopRow}>
+                <View style={styles.taskCardDevRow}>
+                  <View style={styles.taskCardIconBox}>
+                    <Building size={16} color={Colors.primary} />
+                  </View>
+                  <Text style={styles.taskCardHeaderLabel}>
+                    {currentProject?.desarrollo || tr("Desarrollo y villa")}
+                  </Text>
                 </View>
-                <View style={styles.taskCardDetails}>
-                  <Text style={styles.taskCardHeaderLabel}>{tr("DESARROLLO Y VILLA")}</Text>
-                  {projectLoading && !currentProject ? (
-                    <View style={styles.taskCardLoadingRow}>
-                      <ActivityIndicator size="small" color={Colors.primary} />
-                      <Text style={styles.taskCardLoadingText}>{tr("Identificando villa...")}</Text>
-                    </View>
-                  ) : currentProject ? (
-                    <>
-                      <Text style={styles.taskCardTitle} numberOfLines={1}>
-                        {currentProject.desarrollo} · {currentProject.villa || currentProject.unidad}
-                      </Text>
-                      <View style={styles.taskCardModeRow}>
-                        <View style={styles.taskCardModeDot} />
-                        <Text style={styles.taskCardSub} numberOfLines={1}>
-                          {isCheckOut ? tr("Check-out de la villa") : tr("Check-in a la villa")}
-                        </Text>
-                      </View>
-                    </>
-                  ) : (
-                    <Text style={styles.taskCardEmptyText}>{tr("Sin villa seleccionada")}</Text>
-                  )}
-                </View>
+
                 <View style={styles.taskCardControls}>
-                  <Pressable
-                    style={({ pressed }) => [
-                      styles.gpsIconButton,
-                      locationCoords && styles.gpsIconButtonSuccess,
-                      locationError && styles.gpsIconButtonError,
-                      pressed && { opacity: 0.7 },
-                    ]}
-                    onPress={async () => {
-                      const coords = await fetchLocation();
-                      if (coords) {
-                        Alert.alert(
-                          tr("Ubicación GPS"),
-                          tr("Latitud: {value0}\nLongitud: {value1}\nEstado: Satélite conectado correctamente.", { value0: coords.latitude.toFixed(5), value1: coords.longitude.toFixed(5) })
-                        );
-                      } else {
-                        Alert.alert(tr('Error de GPS'), tr("No se pudo actualizar la ubicación. Comprueba el permiso y la señal de GPS."));
-                      }
-                    }}
-                    disabled={locationLoading}
-                    accessibilityRole="button"
-                    accessibilityLabel={tr("Ubicación GPS")}
-                  >
-                    {locationLoading ? (
+                  {locationLoading ? (
+                    <View style={styles.gpsStatusIcon} accessibilityLabel={tr("Obteniendo GPS...")}>
                       <ActivityIndicator size="small" color={Colors.primary} />
-                    ) : (
-                      <MapPin
-                        size={17}
-                        color={locationCoords || locationError ? Colors.primary : '#343e48'}
-                        strokeWidth={2.4}
-                      />
-                    )}
-                    {locationCoords && <View style={styles.gpsDotSuccess} />}
-                  </Pressable>
+                    </View>
+                  ) : locationCoords ? (
+                    <View style={[styles.gpsStatusIcon, styles.gpsStatusIconOk]} accessibilityLabel={tr("GPS listo")}>
+                      <MapPin size={15} color="#16A34A" strokeWidth={2.4} />
+                    </View>
+                  ) : (
+                    <Pressable
+                      style={({ pressed }) => [
+                        styles.gpsStatusIcon,
+                        locationError && styles.gpsStatusIconError,
+                        pressed && { opacity: 0.7 },
+                      ]}
+                      onPress={() => { void fetchLocation(); }}
+                      accessibilityRole="button"
+                      accessibilityLabel={tr("Reintentar GPS")}
+                    >
+                      <MapPin size={15} color={locationError ? '#DC2626' : '#94A3B8'} strokeWidth={2.2} />
+                    </Pressable>
+                  )}
+
                   {projects.length > 1 && (
                     <Pressable
                       style={({ pressed }) => [styles.taskChangeBtn, pressed && { opacity: 0.7 }]}
@@ -902,11 +875,34 @@ export default function CheckinScreen({ embedded = false }: { embedded?: boolean
                       accessibilityLabel={tr("Cambiar villa")}
                       onPress={() => { Keyboard.dismiss(); setShowVillaModal(true); }}
                     >
-                      <Text style={styles.taskChangeBtnText}>{tr("CAMBIAR")}</Text>
-                      <ChevronDown size={13} color="#343e48" />
+                      <Text style={styles.taskChangeBtnText}>{tr("Cambiar")}</Text>
+                      <ChevronDown size={13} color="#0F172A" />
                     </Pressable>
                   )}
                 </View>
+              </View>
+
+              <View style={styles.taskCardDetails}>
+                {projectLoading && !currentProject ? (
+                  <View style={styles.taskCardLoadingRow}>
+                    <ActivityIndicator size="small" color={Colors.primary} />
+                    <Text style={styles.taskCardLoadingText}>{tr("Identificando villa...")}</Text>
+                  </View>
+                ) : currentProject ? (
+                  <>
+                    <Text style={styles.taskCardTitle}>
+                      {currentProject.villa || currentProject.unidad}
+                    </Text>
+                    <View style={styles.taskCardModeRow}>
+                      <View style={styles.taskCardModeDot} />
+                      <Text style={styles.taskCardSub}>
+                        {isCheckOut ? tr("Check-out de la villa") : tr("Check-in a la villa")}
+                      </Text>
+                    </View>
+                  </>
+                ) : (
+                  <Text style={styles.taskCardEmptyText}>{tr("Sin villa seleccionada")}</Text>
+                )}
               </View>
             </View>
 
@@ -920,8 +916,8 @@ export default function CheckinScreen({ embedded = false }: { embedded?: boolean
             <View style={styles.notesSection}>
               <Text style={styles.notesLabel}>
                 {isCheckOut
-                  ? tr("NOTAS DE SALIDA Y CIERRE DE VILLA")
-                  : tr('NOTAS DE LLEGADA A LA VILLA')}
+                  ? tr("Notas de salida y cierre")
+                  : tr("Notas de llegada")}
               </Text>
               <TextInput
                 style={styles.notesInput}
@@ -1096,13 +1092,12 @@ const styles = StyleSheet.create({
   photoExpandButton: { position: 'absolute', bottom: 12, right: 12 },
   container: {
     flex: 1,
-    backgroundColor: Colors.background,
+    backgroundColor: '#FFFFFF',
   },
   headerWrapper: {
     backgroundColor: '#FFFFFF',
     borderBottomWidth: 1,
-    borderBottomColor: Colors.border,
-    ...Shadow.xs,
+    borderBottomColor: '#F1F5F9',
   },
   headerContent: {
     flexDirection: 'row',
@@ -1114,16 +1109,16 @@ const styles = StyleSheet.create({
   headerTitle: {
     fontFamily: 'Outfit_700Bold',
     fontSize: 16,
-    color: Colors.text,
+    color: '#0F172A',
     letterSpacing: -0.2,
   },
   headerButton: {
-    width: 34,
-    height: 34,
-    borderRadius: BorderRadius.md,
-    backgroundColor: Colors.background,
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    backgroundColor: '#F8FAFC',
     borderWidth: 1,
-    borderColor: Colors.border,
+    borderColor: '#E2E8F0',
     justifyContent: 'center',
     alignItems: 'center',
   },
@@ -1137,24 +1132,24 @@ const styles = StyleSheet.create({
     alignSelf: 'center',
   },
   cameraWrapper: {
-    minHeight: 360,
-    backgroundColor: '#000000',
-    marginHorizontal: 12,
-    marginTop: 8,
-    marginBottom: 10,
-    borderRadius: BorderRadius.xl,
+    minHeight: 340,
+    backgroundColor: '#0F172A',
+    marginHorizontal: Spacing.md,
+    marginTop: 6,
+    marginBottom: 12,
+    borderRadius: 20,
     overflow: 'hidden',
     borderWidth: 1,
-    borderColor: 'rgba(52, 62, 72, 0.3)',
+    borderColor: '#E2E8F0',
   },
   cameraContainer: {
     flex: 1,
-    height: 360,
-    backgroundColor: '#0D1117',
+    height: 340,
+    backgroundColor: '#0F172A',
   },
   cameraPlaceholder: {
     ...StyleSheet.absoluteFill,
-    backgroundColor: '#0D1117',
+    backgroundColor: '#0F172A',
     justifyContent: 'center',
     alignItems: 'center',
   },
@@ -1163,8 +1158,8 @@ const styles = StyleSheet.create({
   },
   corner: {
     position: 'absolute',
-    width: 36,
-    height: 36,
+    width: 32,
+    height: 32,
     borderColor: Colors.primary,
   },
   topLeft: {
@@ -1172,24 +1167,28 @@ const styles = StyleSheet.create({
     left: 20,
     borderTopWidth: 3,
     borderLeftWidth: 3,
+    borderTopLeftRadius: 8,
   },
   topRight: {
     top: 20,
     right: 20,
     borderTopWidth: 3,
     borderRightWidth: 3,
+    borderTopRightRadius: 8,
   },
   bottomLeft: {
     bottom: 84,
     left: 20,
     borderBottomWidth: 3,
     borderLeftWidth: 3,
+    borderBottomLeftRadius: 8,
   },
   bottomRight: {
     bottom: 84,
     right: 20,
     borderBottomWidth: 3,
     borderRightWidth: 3,
+    borderBottomRightRadius: 8,
   },
   cameraControls: {
     position: 'absolute',
@@ -1201,7 +1200,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     paddingHorizontal: Spacing.xl,
     paddingVertical: 10,
-    backgroundColor: 'rgba(0, 0, 0, 0.65)',
+    backgroundColor: 'rgba(15, 23, 42, 0.68)',
   },
   controlButton: {
     alignItems: 'center',
@@ -1233,7 +1232,7 @@ const styles = StyleSheet.create({
     backgroundColor: Colors.textWhite,
   },
   previewContainer: {
-    height: 360,
+    height: 340,
     position: 'relative',
   },
   previewBadge: {
@@ -1242,53 +1241,47 @@ const styles = StyleSheet.create({
     left: Spacing.md,
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: 'rgba(0, 0, 0, 0.75)',
-    paddingHorizontal: Spacing.sm,
-    paddingVertical: Spacing.xs,
-    borderRadius: BorderRadius.sm,
-    gap: Spacing.xs,
-    borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.2)',
+    backgroundColor: 'rgba(15, 23, 42, 0.78)',
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 999,
+    gap: 6,
   },
   previewBadgeText: {
     fontFamily: 'Outfit_600SemiBold',
     fontSize: 11,
     color: Colors.textWhite,
-    letterSpacing: 0.5,
   },
   previewControls: {
     position: 'absolute',
     bottom: 0,
     left: 0,
     right: 0,
-    padding: Spacing.md,
-    backgroundColor: 'rgba(0, 0, 0, 0.75)',
+    padding: 12,
+    backgroundColor: 'rgba(15, 23, 42, 0.65)',
     alignItems: 'center',
   },
   retakeButton: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: Spacing.xs,
-    backgroundColor: 'rgba(255, 255, 255, 0.15)',
-    paddingHorizontal: Spacing.lg,
-    paddingVertical: Spacing.sm,
-    borderRadius: BorderRadius.md,
-    borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.3)',
+    gap: 6,
+    backgroundColor: 'rgba(255, 255, 255, 0.18)',
+    paddingHorizontal: 16,
+    paddingVertical: 8,
+    borderRadius: 999,
   },
   retakeText: {
     fontFamily: 'Outfit_600SemiBold',
     fontSize: 12,
     color: Colors.textWhite,
-    letterSpacing: 0.5,
   },
   permissionContainer: {
-    height: 360,
+    height: 340,
     justifyContent: 'center',
     alignItems: 'center',
     padding: Spacing.xl,
     gap: Spacing.sm,
-    backgroundColor: '#000000',
+    backgroundColor: '#0F172A',
   },
   permissionTitle: {
     fontFamily: 'Outfit_700Bold',
@@ -1298,17 +1291,17 @@ const styles = StyleSheet.create({
   },
   permissionSubtitle: {
     fontFamily: 'Outfit_400Regular',
-    fontSize: 12,
-    color: Colors.textMuted,
+    fontSize: 12.5,
+    color: '#94A3B8',
     textAlign: 'center',
     lineHeight: 18,
     marginBottom: Spacing.sm,
   },
   permissionButton: {
     backgroundColor: Colors.primary,
-    paddingHorizontal: Spacing.lg,
-    paddingVertical: Spacing.sm,
-    borderRadius: BorderRadius.md,
+    paddingHorizontal: 18,
+    paddingVertical: 10,
+    borderRadius: 999,
   },
   permissionButtonText: {
     fontFamily: 'Outfit_600SemiBold',
@@ -1317,7 +1310,7 @@ const styles = StyleSheet.create({
   },
   fallbackCaptureContainer: {
     padding: Spacing.lg,
-    backgroundColor: '#000000',
+    backgroundColor: '#0F172A',
     alignItems: 'center',
     gap: Spacing.sm,
   },
@@ -1331,7 +1324,7 @@ const styles = StyleSheet.create({
   fallbackCaptureSubtitle: {
     fontFamily: 'Outfit_400Regular',
     fontSize: 12,
-    color: Colors.textMuted,
+    color: '#94A3B8',
     textAlign: 'center',
     maxWidth: 340,
     lineHeight: 17,
@@ -1343,7 +1336,7 @@ const styles = StyleSheet.create({
     backgroundColor: Colors.primary,
     paddingHorizontal: Spacing.md,
     paddingVertical: Spacing.sm,
-    borderRadius: BorderRadius.md,
+    borderRadius: 999,
     marginTop: Spacing.xs,
   },
   webButtonText: {
@@ -1365,8 +1358,8 @@ const styles = StyleSheet.create({
     gap: Spacing.xs,
     backgroundColor: 'rgba(255, 255, 255, 0.08)',
     borderWidth: 1,
-    borderColor: 'rgba(52, 62, 72, 0.5)',
-    borderRadius: BorderRadius.sm,
+    borderColor: 'rgba(255, 255, 255, 0.16)',
+    borderRadius: 12,
     paddingHorizontal: Spacing.sm,
     paddingVertical: Spacing.xs,
     maxWidth: '48%',
@@ -1380,10 +1373,10 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: Spacing.xs,
-    backgroundColor: 'rgba(52, 62, 72, 0.4)',
+    backgroundColor: 'rgba(255, 255, 255, 0.08)',
     borderWidth: 1,
     borderColor: 'rgba(247, 140, 38, 0.5)',
-    borderRadius: BorderRadius.md,
+    borderRadius: 999,
     paddingHorizontal: Spacing.md,
     paddingVertical: Spacing.xs,
     marginTop: Spacing.xs,
@@ -1394,41 +1387,39 @@ const styles = StyleSheet.create({
     color: Colors.primary,
   },
   infoSection: {
-    paddingHorizontal: 12,
-    gap: 10,
+    paddingHorizontal: Spacing.md,
+    gap: 12,
   },
   gpsCard: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: Colors.card,
+    backgroundColor: '#FFFFFF',
     borderWidth: 1,
-    borderColor: Colors.border,
+    borderColor: '#E2E8F0',
     padding: Spacing.md,
-    borderRadius: BorderRadius.lg,
+    borderRadius: 16,
     gap: Spacing.sm,
-    ...Shadow.xs,
   },
   gpsIconBox: {
-    width: 38,
-    height: 38,
-    borderRadius: BorderRadius.md,
-    backgroundColor: Colors.primaryLight,
+    width: 40,
+    height: 40,
+    borderRadius: 12,
+    backgroundColor: '#FFF7ED',
     justifyContent: 'center',
     alignItems: 'center',
   },
   gpsIconBoxSuccess: {
-    backgroundColor: Colors.successLight,
+    backgroundColor: '#F0FDF4',
     borderWidth: 1,
-    borderColor: Colors.successBorder,
+    borderColor: '#BBF7D0',
   },
   gpsDetails: {
     flex: 1,
   },
   gpsHeaderLabel: {
     fontFamily: 'Outfit_600SemiBold',
-    fontSize: 10,
-    color: Colors.textSecondary,
-    letterSpacing: 0.5,
+    fontSize: 11,
+    color: '#64748B',
   },
   gpsSuccessRow: {
     flexDirection: 'row',
@@ -1437,13 +1428,13 @@ const styles = StyleSheet.create({
   },
   gpsSuccessText: {
     fontFamily: 'Outfit_600SemiBold',
-    fontSize: 13,
-    color: Colors.text,
+    fontSize: 13.5,
+    color: '#0F172A',
   },
   gpsLoadingText: {
     fontFamily: 'Outfit_400Regular',
     fontSize: 12,
-    color: Colors.textSecondary,
+    color: '#64748B',
     marginTop: 2,
   },
   gpsErrorText: {
@@ -1453,33 +1444,33 @@ const styles = StyleSheet.create({
     marginTop: 2,
   },
   refreshGpsButton: {
-    width: 32,
-    height: 32,
-    borderRadius: BorderRadius.sm,
+    width: 34,
+    height: 34,
+    borderRadius: 17,
     justifyContent: 'center',
     alignItems: 'center',
-    backgroundColor: Colors.backgroundDark,
+    backgroundColor: '#F1F5F9',
   },
   notesSection: {
-    gap: Spacing.xs,
+    gap: 6,
   },
   notesLabel: {
     fontFamily: 'Outfit_600SemiBold',
     fontSize: 12,
-    color: Colors.textSecondary,
-    letterSpacing: 0.5,
+    color: '#64748B',
+    marginLeft: 2,
   },
   notesInput: {
-    backgroundColor: Colors.card,
-    borderRadius: BorderRadius.lg,
+    backgroundColor: '#F8FAFC',
+    borderRadius: 16,
     padding: 14,
     fontFamily: 'Outfit_400Regular',
     fontSize: 14,
-    color: Colors.text,
-    minHeight: 82,
+    color: '#0F172A',
+    minHeight: 86,
     textAlignVertical: 'top',
     borderWidth: 1,
-    borderColor: Colors.border,
+    borderColor: '#E2E8F0',
   },
   footer: {
     paddingHorizontal: Spacing.md,
@@ -1493,8 +1484,8 @@ const styles = StyleSheet.create({
   },
   embeddedActionDock: {
     position: 'absolute',
-    left: 12,
-    right: 12,
+    left: Spacing.md,
+    right: Spacing.md,
     zIndex: 20,
     backgroundColor: 'transparent',
   },
@@ -1503,14 +1494,13 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     backgroundColor: Colors.primary,
-    borderRadius: BorderRadius.lg,
+    borderRadius: 14,
     minHeight: 52,
     paddingVertical: 12,
     gap: Spacing.sm,
-    ...Shadow.xs,
   },
   submitDisabled: {
-    opacity: 0.4,
+    opacity: 0.45,
   },
   submitButtonText: {
     fontFamily: 'Outfit_600SemiBold',
@@ -1518,51 +1508,58 @@ const styles = StyleSheet.create({
     color: Colors.textWhite,
   },
   taskCard: {
-    backgroundColor: Colors.card,
-    borderRadius: BorderRadius.lg,
+    backgroundColor: '#FFFFFF',
+    borderRadius: 16,
     padding: 14,
     borderWidth: 1,
-    borderColor: Colors.border,
-    ...Shadow.xs,
+    borderColor: '#E2E8F0',
+    gap: 10,
   },
-  taskCardHeader: {
+  taskCardTopRow: {
     flexDirection: 'row',
-    alignItems: 'flex-start',
-    gap: Spacing.sm,
-  },
-  taskCardIconBox: {
-    width: 42,
-    height: 42,
-    borderRadius: BorderRadius.md,
-    backgroundColor: Colors.primaryLight,
     alignItems: 'center',
-    justifyContent: 'center',
+    justifyContent: 'space-between',
+    gap: 10,
   },
-  taskCardDetails: {
+  taskCardDevRow: {
     flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
     minWidth: 0,
   },
+  taskCardIconBox: {
+    width: 30,
+    height: 30,
+    borderRadius: 9,
+    backgroundColor: '#FFF7ED',
+    alignItems: 'center',
+    justifyContent: 'center',
+    flexShrink: 0,
+  },
+  taskCardDetails: {
+    width: '100%',
+    gap: 3,
+  },
   taskCardHeaderLabel: {
-    fontFamily: 'Outfit_700Bold',
-    fontSize: 11,
-    color: Colors.textSecondary,
-    letterSpacing: 0.8,
+    flex: 1,
+    fontFamily: 'Outfit_600SemiBold',
+    fontSize: 12.5,
+    color: Colors.primary,
   },
   taskCardTitle: {
-    fontFamily: 'Outfit_600SemiBold',
-    fontSize: 15,
-    lineHeight: 21,
-    color: Colors.text,
-    marginTop: 2,
+    fontFamily: 'Outfit_700Bold',
+    fontSize: 17,
+    lineHeight: 23,
+    color: '#0F172A',
   },
-  taskCardModeRow: { flexDirection: 'row', alignItems: 'center', gap: 5, marginTop: 3 },
+  taskCardModeRow: { flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 1 },
   taskCardModeDot: { width: 6, height: 6, borderRadius: 3, backgroundColor: Colors.primary },
   taskCardSub: {
-    fontFamily: 'Outfit_400Regular',
+    fontFamily: 'Outfit_500Medium',
     fontSize: 13,
-    lineHeight: 19,
-    color: Colors.textSecondary,
-    marginTop: 0,
+    lineHeight: 18,
+    color: '#64748B',
   },
   taskCardLoadingRow: {
     flexDirection: 'row',
@@ -1573,92 +1570,78 @@ const styles = StyleSheet.create({
   taskCardLoadingText: {
     fontFamily: 'Outfit_400Regular',
     fontSize: 12,
-    color: Colors.textMuted,
+    color: '#64748B',
   },
   taskCardEmptyText: {
     fontFamily: 'Outfit_400Regular',
-    fontSize: 12,
-    color: Colors.textMuted,
-    marginTop: 2,
+    fontSize: 13,
+    color: '#64748B',
   },
-  taskCardControls: { alignItems: 'flex-end', gap: 6 },
-  gpsIconButton: {
-    width: 40,
-    height: 40,
-    borderRadius: BorderRadius.md,
-    backgroundColor: '#FFFFFF',
+  taskCardControls: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
     flexShrink: 0,
-    alignSelf: 'flex-start',
+  },
+  gpsStatusIcon: {
+    width: 30,
+    height: 30,
+    borderRadius: 15,
+    backgroundColor: '#F8FAFC',
     alignItems: 'center',
     justifyContent: 'center',
-    borderWidth: 1,
-    borderColor: 'rgba(52,62,72,0.20)',
   },
-  gpsIconButtonSuccess: {
-    backgroundColor: 'transparent',
-    borderColor: 'transparent',
+  gpsStatusIconOk: {
+    backgroundColor: '#F0FDF4',
   },
-  gpsIconButtonError: {
-    backgroundColor: '#FFFFFF',
-    borderColor: Colors.primary,
-  },
-  gpsDotSuccess: {
-    position: 'absolute',
-    top: 4,
-    right: 4,
-    width: 6,
-    height: 6,
-    borderRadius: 3,
-    backgroundColor: Colors.primary,
+  gpsStatusIconError: {
+    backgroundColor: '#FEF2F2',
   },
   taskChangeBtn: {
     flexDirection: 'row',
     alignItems: 'center',
-    minHeight: 34,
+    minHeight: 32,
     gap: 4,
-    paddingVertical: 4,
-    paddingHorizontal: 9,
-    borderRadius: BorderRadius.md,
-    backgroundColor: '#FFFFFF',
-    borderWidth: 1,
-    borderColor: 'rgba(52,62,72,0.20)',
+    paddingVertical: 5,
+    paddingHorizontal: 11,
+    borderRadius: 999,
+    backgroundColor: '#F1F5F9',
   },
   taskChangeBtnText: {
-    fontFamily: 'Outfit_700Bold',
-    fontSize: 10,
-    color: '#343e48',
+    fontFamily: 'Outfit_600SemiBold',
+    fontSize: 12,
+    color: '#0F172A',
   },
   taskWarningBox: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: Spacing.sm,
     padding: Spacing.md,
-    backgroundColor: Colors.warningLight,
-    borderRadius: BorderRadius.lg,
+    backgroundColor: '#FFFBEB',
+    borderRadius: 16,
     borderWidth: 1,
-    borderColor: Colors.warningBorder,
+    borderColor: '#FDE68A',
     marginBottom: Spacing.sm,
   },
   taskWarningText: {
     flex: 1,
     fontFamily: 'Outfit_400Regular',
-    fontSize: 12,
-    color: Colors.warningText,
-    lineHeight: 16,
+    fontSize: 12.5,
+    color: '#92400E',
+    lineHeight: 17,
   },
   modalBackdrop: {
     flex: 1,
-    backgroundColor: 'rgba(0,0,0,0.45)',
+    backgroundColor: 'rgba(15, 23, 42, 0.45)',
     justifyContent: 'flex-end',
   },
   modalSheet: {
     backgroundColor: '#FFFFFF',
-    borderTopLeftRadius: BorderRadius['2xl'],
-    borderTopRightRadius: BorderRadius['2xl'],
+    borderTopLeftRadius: 24,
+    borderTopRightRadius: 24,
     paddingHorizontal: Spacing.md,
     paddingTop: Spacing.sm,
     maxHeight: '75%',
-    ...Shadow.lg,
   },
   modalHeader: {
     alignItems: 'center',
@@ -1668,19 +1651,18 @@ const styles = StyleSheet.create({
     width: 36,
     height: 4,
     borderRadius: 2,
-    backgroundColor: 'rgba(52,62,72,0.25)',
+    backgroundColor: '#CBD5E1',
     marginBottom: Spacing.sm,
   },
   modalTitle: {
     fontFamily: 'Outfit_700Bold',
-    fontSize: 14,
-    color: '#000000',
-    letterSpacing: 0.5,
+    fontSize: 16,
+    color: '#0F172A',
   },
   modalSubtitle: {
     fontFamily: 'Outfit_400Regular',
-    fontSize: 12,
-    color: '#343e48',
+    fontSize: 12.5,
+    color: '#64748B',
     marginTop: 2,
     textAlign: 'center',
   },
@@ -1691,10 +1673,10 @@ const styles = StyleSheet.create({
     marginBottom: Spacing.md,
   },
   devName: {
-    fontFamily: 'Outfit_700Bold',
-    fontSize: 11,
-    color: '#343e48',
-    letterSpacing: 1,
+    fontFamily: 'Outfit_600SemiBold',
+    fontSize: 11.5,
+    color: '#64748B',
+    letterSpacing: 0.8,
     marginBottom: Spacing.xs,
     paddingLeft: Spacing.xs,
   },
@@ -1702,10 +1684,10 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     padding: Spacing.md,
-    borderRadius: BorderRadius.lg,
+    borderRadius: 16,
     backgroundColor: '#FFFFFF',
     borderWidth: 1,
-    borderColor: 'rgba(52,62,72,0.20)',
+    borderColor: '#E2E8F0',
     marginBottom: Spacing.sm,
   },
   taskItemRow: {
@@ -1722,8 +1704,8 @@ const styles = StyleSheet.create({
   },
   taskItemTitle: {
     fontFamily: 'Outfit_600SemiBold',
-    fontSize: 13,
-    color: '#000000',
+    fontSize: 14,
+    color: '#0F172A',
   },
   taskItemTitleSelected: {
     color: '#FFFFFF',
@@ -1732,11 +1714,11 @@ const styles = StyleSheet.create({
   taskItemSubtitle: {
     fontFamily: 'Outfit_400Regular',
     fontSize: 12,
-    color: '#343e48',
+    color: '#64748B',
     marginTop: 2,
   },
   taskItemSubtitleSelected: {
-    color: 'rgba(255, 255, 255, 0.85)',
+    color: 'rgba(255, 255, 255, 0.88)',
   },
   taskItemCheck: {
     width: 24,
@@ -1747,22 +1729,20 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   modalCloseBtn: {
-    paddingVertical: Spacing.md,
+    paddingVertical: 14,
     alignItems: 'center',
-    borderRadius: BorderRadius.lg,
+    borderRadius: 14,
     backgroundColor: Colors.primary,
-    borderWidth: 1,
-    borderColor: Colors.primary,
     marginTop: Spacing.xs,
   },
   modalCloseBtnText: {
     fontFamily: 'Outfit_600SemiBold',
-    fontSize: 13,
+    fontSize: 14,
     color: '#FFFFFF',
   },
   feedbackBackdrop: {
     flex: 1,
-    backgroundColor: 'rgba(16, 24, 40, 0.45)',
+    backgroundColor: 'rgba(15, 23, 42, 0.45)',
     justifyContent: 'center',
     alignItems: 'center',
     paddingHorizontal: Spacing.lg,
@@ -1770,50 +1750,48 @@ const styles = StyleSheet.create({
   feedbackCard: {
     width: '100%',
     maxWidth: 360,
-    backgroundColor: Colors.card,
-    borderRadius: BorderRadius['2xl'],
+    backgroundColor: '#FFFFFF',
+    borderRadius: 24,
     borderWidth: 1,
-    borderColor: Colors.border,
+    borderColor: '#E2E8F0',
     paddingVertical: 28,
     paddingHorizontal: 22,
     alignItems: 'center',
-    ...Shadow.lg,
   },
   feedbackIconCircle: {
-    width: 68,
-    height: 68,
-    borderRadius: 34,
+    width: 64,
+    height: 64,
+    borderRadius: 32,
     justifyContent: 'center',
     alignItems: 'center',
     marginBottom: 16,
   },
   feedbackIconSuccess: {
-    backgroundColor: Colors.successLight,
+    backgroundColor: '#F0FDF4',
     borderWidth: 1,
-    borderColor: Colors.successBorder,
+    borderColor: '#BBF7D0',
   },
   feedbackIconWarning: {
-    backgroundColor: Colors.warningLight,
+    backgroundColor: '#FFFBEB',
     borderWidth: 1,
-    borderColor: Colors.warningBorder,
+    borderColor: '#FDE68A',
   },
   feedbackIconError: {
-    backgroundColor: Colors.errorLight,
+    backgroundColor: '#FEF2F2',
     borderWidth: 1,
-    borderColor: Colors.errorBorder,
+    borderColor: '#FECACA',
   },
   feedbackTitle: {
     fontFamily: 'Outfit_700Bold',
     fontSize: 18,
-    color: Colors.text,
+    color: '#0F172A',
     textAlign: 'center',
     marginBottom: 8,
-    letterSpacing: 0.2,
   },
   feedbackMessage: {
     fontFamily: 'Outfit_400Regular',
     fontSize: 14,
-    color: Colors.textSecondary,
+    color: '#64748B',
     textAlign: 'center',
     lineHeight: 21,
     marginBottom: 24,
@@ -1822,16 +1800,14 @@ const styles = StyleSheet.create({
   feedbackButton: {
     width: '100%',
     backgroundColor: Colors.primary,
-    borderRadius: BorderRadius.lg,
+    borderRadius: 14,
     height: 48,
     justifyContent: 'center',
     alignItems: 'center',
-    ...Shadow.xs,
   },
   feedbackButtonText: {
-    fontFamily: 'Outfit_700Bold',
-    fontSize: 13,
+    fontFamily: 'Outfit_600SemiBold',
+    fontSize: 14,
     color: '#FFFFFF',
-    letterSpacing: 1.2,
   },
 });

@@ -4,6 +4,7 @@ interface ChatNotificationInput {
   groupName?: string | null;
   groupPhotoUrl?: string | null;
   senderName?: string | null;
+  senderPhotoUrl?: string | null;
   senderId?: string;
   messageType?: string;
   content?: string | null;
@@ -34,9 +35,17 @@ export function buildChatNotification(input: ChatNotificationInput) {
   const groupName = compactText(input.groupName || '', 80) || (isSystemTaskActivity ? 'Avance de Cuadrilla' : 'Chat de Cuadrilla');
   const senderName = compactText(input.senderName || '', 60) || 'Compañero de equipo';
   const content = compactText(input.content || '', 240);
-  const attachment = ({ imagen: '📷 Foto', video: '🎥 Video', sticker: 'Sticker' } as Record<string, string>)[input.messageType || 'texto'];
+  const attachment = ({
+    imagen: 'Foto',
+    video: 'Video',
+    audio: 'Nota de voz',
+    documento: 'Documento',
+    archivo: 'Archivo',
+    sticker: 'Sticker',
+  } as Record<string, string>)[input.messageType || 'texto'];
   const preview = attachment ? `${attachment}${content ? ` · ${content}` : ''}` : content || (isSystemTaskActivity ? 'Nuevo avance de tarea' : 'Nuevo mensaje');
   const image = photoUrl(input.groupPhotoUrl);
+  const senderImage = photoUrl(input.senderPhotoUrl);
 
   const title = isSystemTaskActivity ? `${groupName} · Avance de tarea` : groupName;
   const body = isSystemTaskActivity ? preview : `${senderName}: ${preview}`;
@@ -49,7 +58,9 @@ export function buildChatNotification(input: ChatNotificationInput) {
     groupName,
     groupPhotoUrl: image || null,
     senderName,
+    senderPhotoUrl: senderImage || null,
     senderId: input.senderId,
+    messageType: input.messageType || 'texto',
     messageText: preview,
   };
 

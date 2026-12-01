@@ -1,0 +1,511 @@
+import { supabase } from './supabase';
+
+export interface LatLngPoint {
+  lat: number;
+  lng: number;
+}
+
+export interface TimedLatLngPoint extends LatLngPoint {
+  time: number;
+}
+
+export interface PredictedRoute {
+  origin: LatLngPoint;
+  destination: LatLngPoint;
+  coordinates: LatLngPoint[];
+  distanceMeters: number;
+  durationSeconds: number;
+  provider: 'google' | 'osrm' | 'direct';
+  computedAt: number;
+}
+
+export interface WorkerDestination {
+  workerId: string;
+  taskId: string;
+  taskTitle: string;
+  taskStatus: 'en_proceso' | 'pendiente';
+  projectId: string;
+  projectLabel: string;
+  lat: number;
+  lng: number;
+}
+
+const OSRM_BASE = 'https://router.project-osrm.org';
+const snapCache = new Map<string, LatLngPoint[]>();
+const routeCache = new Map<string, PredictedRoute>();
+
+export function haversineDistanceMeters(a: LatLngPoint, b: LatLngPoint): number {
+  const R = 6371e3;
+  const p1 = (a.lat * Math.PI) / 180;
+  const p2 = (b.lat * Math.PI) / 180;
+  const dp = ((b.lat - a.lat) * Math.PI) / 180;
+  const dl = ((b.lng - a.lng) * Math.PI) / 180;
+  const val = Math.sin(dp / 2) ** 2 + Math.cos(p1) * Math.cos(p2) * Math.sin(dl / 2) ** 2;
+  return R * 2 * Math.atan2(Math.sqrt(val), Math.sqrt(1 - val));
+}
+
+export function projectKinematicPosition(
+  lat: number,
+  lng: number,
+  speedKmH: number | null | undefined,
+  headingDeg: number | null | undefined,
+  elapsedSeconds: number
+): LatLngPoint {
+  if (
+    !Number.isFinite(lat) ||
+    !Number.isFinite(lng) ||
+    typeof speedKmH !== 'number' ||
+    !Number.isFinite(speedKmH) ||
+    speedKmH < 6 ||
+    typeof headingDeg !== 'number' ||
+    !Number.isFinite(headingDeg) ||
+    elapsedSeconds <= 0
+  ) {
+    return { lat, lng };
+  }
+
+  // Smoothly damp forward extrapolation after 5s and cap at 120m so stale pings never overshoot.
+  const effectiveSeconds = Math.min(elapsedSeconds, 5) + Math.max(0, Math.min(elapsedSeconds - 5, 5)) * 0.45;
+  const rawMeters = (speedKmH / 3.6) * effectiveSeconds;
+  const distanceMeters = Math.min(120, Math.max(0, rawMeters));
+  if (distanceMeters < 1) return { lat, lng };
+
+  const radHeading = (headingDeg * Math.PI) / 180;
+  const metersPerLatDeg = 111319.49;
+  const metersPerLngDeg = Math.max(111319.49 * Math.cos((lat * Math.PI) / 180), 1000);
+  const dLat = (distanceMeters * Math.cos(radHeading)) / metersPerLatDeg;
+  const dLng = (distanceMeters * Math.sin(radHeading)) / metersPerLngDeg;
+
+  return { lat: lat + dLat, lng: lng + dLng };
+}
+
+function projectToSegmentMeters(p: LatLngPoint, a: LatLngPoint, b: LatLngPoint) {
+  const cosLat = Math.max(Math.cos((p.lat * Math.PI) / 180), 0.1);
+  const kx = 111319.49 * cosLat;
+  const ky = 111319.49;
+
+  const ax = a.lng * kx;
+  const ay = a.lat * ky;
+  const bx = b.lng * kx;
+  const by = b.lat * ky;
+  const px = p.lng * kx;
+  const py = p.lat * ky;
+
+  const dx = bx - ax;
+  const dy = by - ay;
+  const lenSq = dx * dx + dy * dy;
+  if (lenSq <= 0.001) {
+    const dist = Math.hypot(px - ax, py - ay);
+    return { distance: dist, lat: a.lat, lng: a.lng, t: 0 };
+  }
+  const t = Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / lenSq));
+  const projX = ax + t * dx;
+  const projY = ay + t * dy;
+  return {
+    distance: Math.hypot(px - projX, py - projY),
+    lat: projY / ky,
+    lng: projX / kx,
+    t,
+  };
+}
+
+export function locateOnPolyline(point: LatLngPoint, polyline: LatLngPoint[]) {
+  if (polyline.length === 0) {
+    return { distanceMeters: Infinity, snapped: point, remainingMeters: 0, segmentIndex: 0 };
+  }
+  if (polyline.length === 1) {
+    const d = haversineDistanceMeters(point, polyline[0]);
+    return { distanceMeters: d, snapped: polyline[0], remainingMeters: d, segmentIndex: 0 };
+  }
+
+  let bestDist = Infinity;
+  let bestPoint = polyline[0];
+  let bestSegment = 0;
+
+  for (let i = 0; i < polyline.length - 1; i += 1) {
+    const proj = projectToSegmentMeters(point, polyline[i], polyline[i + 1]);
+    if (proj.distance < bestDist) {
+      bestDist = proj.distance;
+      bestPoint = { lat: proj.lat, lng: proj.lng };
+      bestSegment = i;
+    }
+  }
+
+  let remainingMeters = haversineDistanceMeters(bestPoint, polyline[bestSegment + 1]);
+  for (let i = bestSegment + 1; i < polyline.length - 1; i += 1) {
+    remainingMeters += haversineDistanceMeters(polyline[i], polyline[i + 1]);
+  }
+
+  return {
+    distanceMeters: bestDist,
+    snapped: bestPoint,
+    remainingMeters: Math.round(remainingMeters),
+    segmentIndex: bestSegment,
+  };
+}
+
+export function shouldRecomputeRoute(
+  existing: PredictedRoute | undefined,
+  origin: LatLngPoint,
+  destination: LatLngPoint,
+  now = Date.now()
+): boolean {
+  if (!existing) return true;
+  if (haversineDistanceMeters(existing.destination, destination) > 40) return true;
+  if (now - existing.computedAt >= 180_000) return true;
+  if (existing.provider === 'direct' && now - existing.computedAt >= 30_000) return true;
+  const loc = locateOnPolyline(origin, existing.coordinates);
+  return loc.distanceMeters > 120;
+}
+
+export function estimateRemainingEtaSeconds(
+  remainingMeters: number,
+  speedKmH?: number | null,
+  fallbackDurationSeconds?: number,
+  totalRouteMeters?: number
+): number {
+  if (remainingMeters <= 60) return 0;
+  if (
+    typeof fallbackDurationSeconds === 'number' &&
+    fallbackDurationSeconds > 0 &&
+    typeof totalRouteMeters === 'number' &&
+    totalRouteMeters > 100
+  ) {
+    const ratio = Math.min(1.2, Math.max(0.05, remainingMeters / totalRouteMeters));
+    return Math.max(60, Math.round(fallbackDurationSeconds * ratio));
+  }
+  const effectiveSpeedMps =
+    typeof speedKmH === 'number' && speedKmH >= 10
+      ? Math.min(25, speedKmH / 3.6)
+      : 11.1; // ~40 km/h urban Cabo fallback
+  return Math.max(60, Math.round(remainingMeters / effectiveSpeedMps));
+}
+
+export function formatEtaLabel(seconds: number, en = false): string {
+  if (seconds <= 60) return en ? '< 1 min' : '< 1 min';
+  const mins = Math.round(seconds / 60);
+  if (mins < 60) return `~${mins} min`;
+  const h = Math.floor(mins / 60);
+  const m = mins % 60;
+  return m > 0 ? `~${h} h ${m} min` : `~${h} h`;
+}
+
+export function interpolateAlongTimedPath(
+  points: TimedLatLngPoint[],
+  progress: number
+): { point: TimedLatLngPoint; trail: LatLngPoint[] } {
+  if (points.length === 0) {
+    return { point: { lat: 0, lng: 0, time: Date.now() }, trail: [] };
+  }
+  const clamped = Math.max(0, Math.min(points.length - 1, progress));
+  const idx = Math.floor(clamped);
+  const frac = clamped - idx;
+  const baseTrail = points.slice(0, idx + 1).map(({ lat, lng }) => ({ lat, lng }));
+  if (idx >= points.length - 1 || frac <= 0.001) {
+    return { point: points[idx], trail: baseTrail };
+  }
+  const a = points[idx];
+  const b = points[idx + 1];
+  const interpolated: TimedLatLngPoint = {
+    lat: a.lat + (b.lat - a.lat) * frac,
+    lng: a.lng + (b.lng - a.lng) * frac,
+    time: Math.round(a.time + (b.time - a.time) * frac),
+  };
+  baseTrail.push({ lat: interpolated.lat, lng: interpolated.lng });
+  return { point: interpolated, trail: baseTrail };
+}
+
+function cacheInsert<T>(map: Map<string, T>, key: string, value: T, limit = 60) {
+  if (map.size >= limit) {
+    const firstKey = map.keys().next().value;
+    if (firstKey !== undefined) map.delete(firstKey);
+  }
+  map.set(key, value);
+}
+
+function downsampleForMatch(points: LatLngPoint[], maxPoints = 80): LatLngPoint[] {
+  const deduped: LatLngPoint[] = [];
+  for (const pt of points) {
+    const prev = deduped[deduped.length - 1];
+    if (!prev || haversineDistanceMeters(prev, pt) >= 18) {
+      deduped.push(pt);
+    }
+  }
+  if (deduped.length <= maxPoints) return deduped;
+  const sampled: LatLngPoint[] = [deduped[0]];
+  const step = (deduped.length - 1) / (maxPoints - 1);
+  for (let i = 1; i < maxPoints - 1; i += 1) {
+    sampled.push(deduped[Math.round(i * step)]);
+  }
+  sampled.push(deduped[deduped.length - 1]);
+  return sampled;
+}
+
+export async function snapPathToRoads(points: LatLngPoint[]): Promise<{ coordinates: LatLngPoint[]; matched: boolean }> {
+  if (points.length < 2) return { coordinates: points, matched: false };
+
+  const sampled = downsampleForMatch(points, 80);
+  if (sampled.length < 2) return { coordinates: points, matched: false };
+
+  const first = sampled[0];
+  const last = sampled[sampled.length - 1];
+  const cacheKey = `${sampled.length}:${first.lat.toFixed(4)},${first.lng.toFixed(4)}->${last.lat.toFixed(4)},${last.lng.toFixed(4)}`;
+  const cached = snapCache.get(cacheKey);
+  if (cached) return { coordinates: cached, matched: true };
+
+  try {
+    const coordsStr = sampled.map((p) => `${p.lng.toFixed(6)},${p.lat.toFixed(6)}`).join(';');
+    const radiusesStr = sampled.map(() => '45').join(';');
+    const url = `${OSRM_BASE}/match/v1/driving/${coordsStr}?overview=full&geometries=geojson&gaps=split&tidy=true&radiuses=${radiusesStr}`;
+
+    const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    const timeout = controller ? setTimeout(() => controller.abort(), 7000) : null;
+    const response = await fetch(url, controller ? { signal: controller.signal } : undefined);
+    if (timeout) clearTimeout(timeout);
+    if (!response.ok) return { coordinates: points, matched: false };
+
+    const data = (await response.json()) as {
+      code?: string;
+      matchings?: Array<{ geometry?: { coordinates?: [number, number][] } }>;
+    };
+    if (data.code !== 'Ok' || !data.matchings?.length) {
+      return { coordinates: points, matched: false };
+    }
+
+    const snapped: LatLngPoint[] = [];
+    for (const matching of data.matchings) {
+      const coords = matching.geometry?.coordinates || [];
+      for (const [lng, lat] of coords) {
+        const prev = snapped[snapped.length - 1];
+        if (!prev || haversineDistanceMeters(prev, { lat, lng }) >= 3) {
+          snapped.push({ lat, lng });
+        }
+      }
+    }
+
+    if (snapped.length < 2) return { coordinates: points, matched: false };
+    cacheInsert(snapCache, cacheKey, snapped);
+    return { coordinates: snapped, matched: true };
+  } catch {
+    return { coordinates: points, matched: false };
+  }
+}
+
+export function alignTimestampsToSnappedPath(
+  original: TimedLatLngPoint[],
+  snapped: LatLngPoint[]
+): TimedLatLngPoint[] {
+  if (original.length === 0 || snapped.length === 0) return original;
+  if (snapped.length === 1) {
+    return [{ lat: snapped[0].lat, lng: snapped[0].lng, time: original[0].time }];
+  }
+  const startTime = original[0].time;
+  const endTime = original[original.length - 1].time;
+  const span = Math.max(0, endTime - startTime);
+
+  const cumDist: number[] = [0];
+  let totalDist = 0;
+  for (let i = 1; i < snapped.length; i += 1) {
+    totalDist += haversineDistanceMeters(snapped[i - 1], snapped[i]);
+    cumDist.push(totalDist);
+  }
+
+  return snapped.map((pt, index) => {
+    const frac = totalDist > 1 ? cumDist[index] / totalDist : index / Math.max(1, snapped.length - 1);
+    return {
+      lat: pt.lat,
+      lng: pt.lng,
+      time: Math.round(startTime + span * frac),
+    };
+  });
+}
+
+async function fetchGoogleRoute(origin: LatLngPoint, destination: LatLngPoint): Promise<PredictedRoute | null> {
+  const gMaps = (globalThis as { google?: typeof google }).google?.maps;
+  if (!gMaps?.DirectionsService) return null;
+
+  return new Promise((resolve) => {
+    try {
+      const service = new gMaps.DirectionsService();
+      service.route(
+        {
+          origin,
+          destination,
+          travelMode: gMaps.TravelMode.DRIVING,
+        },
+        (result, status) => {
+          if (status !== gMaps.DirectionsStatus.OK || !result?.routes?.length) {
+            resolve(null);
+            return;
+          }
+          const route = result.routes[0];
+          const overview = route.overview_path || [];
+          const coordinates = overview.map((pt) => ({ lat: pt.lat(), lng: pt.lng() }));
+          const leg = route.legs?.[0];
+          const distanceMeters = leg?.distance?.value ?? haversineDistanceMeters(origin, destination);
+          const durationSeconds = leg?.duration?.value ?? estimateRemainingEtaSeconds(distanceMeters);
+          if (coordinates.length < 2) {
+            resolve(null);
+            return;
+          }
+          resolve({
+            origin,
+            destination,
+            coordinates,
+            distanceMeters,
+            durationSeconds,
+            provider: 'google',
+            computedAt: Date.now(),
+          });
+        }
+      );
+    } catch {
+      resolve(null);
+    }
+  });
+}
+
+async function fetchOsrmRoute(origin: LatLngPoint, destination: LatLngPoint): Promise<PredictedRoute | null> {
+  try {
+    const url = `${OSRM_BASE}/route/v1/driving/${origin.lng.toFixed(6)},${origin.lat.toFixed(6)};${destination.lng.toFixed(6)},${destination.lat.toFixed(6)}?overview=full&geometries=geojson`;
+    const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    const timeout = controller ? setTimeout(() => controller.abort(), 6000) : null;
+    const response = await fetch(url, controller ? { signal: controller.signal } : undefined);
+    if (timeout) clearTimeout(timeout);
+    if (!response.ok) return null;
+
+    const data = (await response.json()) as {
+      code?: string;
+      routes?: Array<{
+        distance?: number;
+        duration?: number;
+        geometry?: { coordinates?: [number, number][] };
+      }>;
+    };
+    const best = data.routes?.[0];
+    const coords = best?.geometry?.coordinates || [];
+    if (data.code !== 'Ok' || coords.length < 2) return null;
+
+    return {
+      origin,
+      destination,
+      coordinates: coords.map(([lng, lat]) => ({ lat, lng })),
+      distanceMeters: Math.round(best?.distance ?? haversineDistanceMeters(origin, destination)),
+      durationSeconds: Math.round(best?.duration ?? estimateRemainingEtaSeconds(haversineDistanceMeters(origin, destination))),
+      provider: 'osrm',
+      computedAt: Date.now(),
+    };
+  } catch {
+    return null;
+  }
+}
+
+export async function predictRouteToDestination(
+  origin: LatLngPoint,
+  destination: LatLngPoint
+): Promise<PredictedRoute> {
+  const key = `${origin.lat.toFixed(3)},${origin.lng.toFixed(3)}->${destination.lat.toFixed(4)},${destination.lng.toFixed(4)}`;
+  const cached = routeCache.get(key);
+  if (cached && Date.now() - cached.computedAt < 120_000) {
+    return cached;
+  }
+
+  const googleRoute = await fetchGoogleRoute(origin, destination);
+  if (googleRoute) {
+    cacheInsert(routeCache, key, googleRoute);
+    return googleRoute;
+  }
+
+  const osrmRoute = await fetchOsrmRoute(origin, destination);
+  if (osrmRoute) {
+    cacheInsert(routeCache, key, osrmRoute);
+    return osrmRoute;
+  }
+
+  const directDistance = Math.round(haversineDistanceMeters(origin, destination));
+  const fallback: PredictedRoute = {
+    origin,
+    destination,
+    coordinates: [origin, destination],
+    distanceMeters: directDistance,
+    durationSeconds: estimateRemainingEtaSeconds(directDistance),
+    provider: 'direct',
+    computedAt: Date.now(),
+  };
+  return fallback;
+}
+
+function localTodayKey(): string {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
+export async function fetchWorkerActiveDestinations(): Promise<Record<string, WorkerDestination>> {
+  try {
+    const today = localTodayKey();
+    const { data, error } = await supabase
+      .from('tareas')
+      .select(
+        'id, titulo, estatus, asignado_a, proyecto_id, fecha_programada, hora_programada, proyectos!inner(id, desarrollo, villa, unidad, latitud, longitud)'
+      )
+      .in('estatus', ['en_proceso', 'pendiente'])
+      .not('asignado_a', 'is', null)
+      .not('proyecto_id', 'is', null);
+
+    if (error || !data) return {};
+
+    type TaskDestRow = {
+      id: string;
+      titulo: string;
+      estatus: 'en_proceso' | 'pendiente';
+      asignado_a: string | null;
+      proyecto_id: string | null;
+      fecha_programada: string | null;
+      hora_programada: string | null;
+      proyectos:
+        | { id: string; desarrollo: string; villa: string | null; unidad: string | null; latitud: number | null; longitud: number | null }
+        | Array<{ id: string; desarrollo: string; villa: string | null; unidad: string | null; latitud: number | null; longitud: number | null }>;
+    };
+
+    const byWorker = new Map<string, { score: number; dest: WorkerDestination }>();
+
+    for (const row of data as unknown as TaskDestRow[]) {
+      if (!row.asignado_a) continue;
+      const proj = Array.isArray(row.proyectos) ? row.proyectos[0] : row.proyectos;
+      if (!proj || !Number.isFinite(proj.latitud) || !Number.isFinite(proj.longitud)) continue;
+
+      const isRunning = row.estatus === 'en_proceso';
+      const isToday = row.fecha_programada === today;
+      if (!isRunning && !isToday) continue;
+
+      const hourScore = row.hora_programada ? Number(row.hora_programada.slice(0, 2)) * 60 + Number(row.hora_programada.slice(3, 5)) : 2400;
+      const score = (isRunning ? 0 : 10000) + hourScore;
+
+      const existing = byWorker.get(row.asignado_a);
+      if (existing && existing.score <= score) continue;
+
+      const label = [proj.desarrollo, proj.villa || proj.unidad].filter(Boolean).join(' · ');
+      byWorker.set(row.asignado_a, {
+        score,
+        dest: {
+          workerId: row.asignado_a,
+          taskId: row.id,
+          taskTitle: row.titulo,
+          taskStatus: row.estatus,
+          projectId: proj.id,
+          projectLabel: label,
+          lat: Number(proj.latitud),
+          lng: Number(proj.longitud),
+        },
+      });
+    }
+
+    const result: Record<string, WorkerDestination> = {};
+    for (const [workerId, item] of byWorker.entries()) {
+      result[workerId] = item.dest;
+    }
+    return result;
+  } catch {
+    return {};
+  }
+}

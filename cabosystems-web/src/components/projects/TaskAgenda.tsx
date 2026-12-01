@@ -6,8 +6,10 @@ import { useAdminAuth } from '../../context/AdminAuthContext';
 import { dateKey, parseDateKey, shiftDate, shiftMonth, weekDates } from '../../lib/taskDates';
 import { buildTaskProgressScope, canProgressTask } from '../../lib/taskProgressAccess';
 import type { Tarea } from '../../types/projects';
+import type { Profile } from '../../types/fleet';
 import { TaskCard } from './TaskCard';
 import { TaskCalendar } from './TaskCalendar';
+import { CalendarTaskPreview } from './CalendarTaskPreview';
 import { AppSelect } from '../ui/AppSelect';
 
 export type AgendaView = 'month' | 'day' | 'week' | 'unscheduled';
@@ -26,9 +28,12 @@ interface TaskAgendaProps {
   view: AgendaView;
   onDateChange: (date: string) => void;
   onViewChange: (view: AgendaView) => void;
+  hideViewControls?: boolean;
+  hideToolbar?: boolean;
+  staffList?: Profile[];
 }
 
-export function TaskAgenda({ tasks, projectLabels, fullTaskProjectIds, expandedTaskIds, onToggleExpand, onTaskUpdated, onEditTask, onCreateTask, selectedDate: anchor, view, onDateChange, onViewChange }: TaskAgendaProps) {
+export function TaskAgenda({ tasks, projectLabels, fullTaskProjectIds, expandedTaskIds, onToggleExpand, onTaskUpdated, onEditTask, onCreateTask, selectedDate: anchor, view, onDateChange, onViewChange, hideViewControls = false, hideToolbar = false, staffList }: TaskAgendaProps) {
   const { t, locale } = useTranslation();
   const { user, adminProfile } = useAdminAuth();
   const progressScope = useMemo(
@@ -45,10 +50,10 @@ export function TaskAgenda({ tasks, projectLabels, fullTaskProjectIds, expandedT
   const movePeriod = (direction: number) => changeDate(view === 'month' ? shiftMonth(anchor, direction) : shiftDate(anchor, direction * (view === 'week' ? 7 : 1)));
   const dates = useMemo(() => view === 'week' ? weekDates(anchor).slice(0, 5) : [anchor], [anchor, view]);
   const unscheduled = tasks.filter((task) => !task.fecha_programada);
-  const renderCard = (task: Tarea) => <TaskCard key={task.id} task={task} variant="board" projectLabel={projectLabels[task.proyecto_id]} canProgress={canProgressTask(task, progressScope)} showScheduledDate={false} isExpanded={expandedTaskIds.has(task.id)} onToggleExpand={() => onToggleExpand(task.id)} onTaskUpdated={onTaskUpdated} onEditTask={onEditTask} />;
+  const renderCard = (task: Tarea) => <TaskCard key={task.id} task={task} variant="board" showStatus={true} staffList={staffList} projectLabel={task.proyecto_id ? projectLabels[task.proyecto_id] : undefined} canProgress={canProgressTask(task, progressScope)} showScheduledDate={false} isExpanded={expandedTaskIds.has(task.id)} onToggleExpand={() => onToggleExpand(task.id)} onTaskUpdated={onTaskUpdated} onEditTask={onEditTask} />;
 
   return <div className="task-agenda">
-    <div className="agenda-toolbar">
+    {!hideToolbar && <div className={`agenda-toolbar${hideViewControls ? ' agenda-toolbar-compact' : ''}`}>
       <div className="agenda-period-heading">
         <button type="button" className="workspace-button agenda-today" onClick={() => { changeDate(dateKey(new Date())); if (view === 'unscheduled') onViewChange('day'); }}>{t('Hoy')}</button>
         {view !== 'unscheduled' && <>
@@ -61,19 +66,46 @@ export function TaskAgenda({ tasks, projectLabels, fullTaskProjectIds, expandedT
       </div>
       <div className="agenda-date-controls">
         <button type="button" className="workspace-button agenda-unscheduled-toggle" aria-pressed={view === 'unscheduled'} onClick={toggleUnscheduled}>{view === 'unscheduled' && <Check size={16} aria-hidden="true" />}{t('Sin fecha')}<span className="agenda-count">{unscheduled.length}</span></button>
-        {view !== 'unscheduled' && <div className="agenda-view-select">
+        {!hideViewControls && view !== 'unscheduled' && <div className="agenda-view-select">
           <AppSelect aria-label={t('Vista de agenda')} value={view} onChange={(event) => onViewChange(event.target.value as AgendaView)}>
             <option value="day">{t('Día')}</option>
             <option value="week">{t('Semana')}</option>
             <option value="month">{t('Mes')}</option>
           </AppSelect>
         </div>}
-        {view !== 'unscheduled' && <input type="date" aria-label={t('Ir a fecha')} value={anchor} onChange={(event) => { if (event.target.value) changeDate(event.target.value); }} />}
+        {!hideViewControls && view !== 'unscheduled' && <input type="date" aria-label={t('Ir a fecha')} value={anchor} onChange={(event) => { if (event.target.value) changeDate(event.target.value); }} />}
       </div>
-    </div>
+    </div>}
     {view === 'month' ? <TaskCalendar tasks={tasks} selectedDate={anchor} projectLabels={projectLabels} onCreateTask={onCreateTask} onOpenDay={(day) => { changeDate(day); onViewChange('day'); }} /> : view === 'unscheduled' ? <div className="agenda-unscheduled">
       <p className="workspace-description">{t('Asigna una fecha desde la tarea para verla en la agenda.')}</p>
       {unscheduled.length ? <div className="agenda-day-cards">{unscheduled.map(renderCard)}</div> : <p className="workspace-empty">{t(tasks.length ? 'Todas las tareas tienen fecha.' : 'No hay tareas que coincidan con los filtros.')}</p>}
+    </div> : view === 'week' ? <div className="agenda-schedule-week" role="region" aria-label={t('Tareas por fecha')} tabIndex={0}>
+      {dates.map((day) => {
+        const dayTasks = tasks.filter((task) => task.fecha_programada === day);
+        const parsed = parseDateKey(day);
+        return <section key={day} className={`agenda-schedule-col ${day === today ? 'is-today' : ''}`}>
+          <header className="agenda-schedule-col-header">
+            <span className="agenda-schedule-weekday">{parsed.toLocaleDateString(locale, { weekday: 'short' })}</span>
+            <span className="agenda-schedule-daynum">{parsed.getDate()}</span>
+            <div className="agenda-schedule-col-actions">
+              {dayTasks.length > 0 && <span className="agenda-count">{dayTasks.length}</span>}
+              <button type="button" className="agenda-create-task" aria-label={t('Crear tarea para el {date}', { date: parsed.toLocaleDateString(locale, { day: 'numeric', month: 'long', year: 'numeric' }) })} onClick={() => onCreateTask(day)}><Plus size={15} aria-hidden="true" /></button>
+            </div>
+          </header>
+          <div className="agenda-schedule-col-body">
+            {dayTasks.length
+              ? dayTasks.map((task) => (
+                  <CalendarTaskPreview
+                    key={task.id}
+                    task={task}
+                    projectLabel={task.proyecto_id ? projectLabels[task.proyecto_id] : undefined}
+                    onViewDetails={() => onEditTask(task)}
+                  />
+                ))
+              : <div className="workspace-empty"><CalendarDays size={20} aria-hidden="true" /><p>{t('No hay tareas programadas para este día.')}</p></div>}
+          </div>
+        </section>;
+      })}
     </div> : <div className={`agenda-columns ${view === 'day' ? 'is-day' : ''}`} role="region" aria-label={t('Tareas por fecha')} tabIndex={0}>
       {dates.map((day) => {
         const dayTasks = tasks.filter((task) => task.fecha_programada === day);
@@ -83,7 +115,20 @@ export function TaskAgenda({ tasks, projectLabels, fullTaskProjectIds, expandedT
             <div className="agenda-day-actions"><span className="agenda-count">{dayTasks.length}</span><button type="button" className="agenda-create-task" aria-label={t('Crear tarea para el {date}', { date: parseDateKey(day).toLocaleDateString(locale, { day: 'numeric', month: 'long', year: 'numeric' }) })} onClick={() => onCreateTask(day)}><Plus size={16} aria-hidden="true" /></button></div>
           </header>
           <div className={view === 'day' ? 'agenda-day-cards' : 'agenda-week-cards'}>
-            {dayTasks.length ? dayTasks.map(renderCard) : <div className="workspace-empty"><CalendarDays size={22} aria-hidden="true" /><p>{t('No hay tareas programadas para este día.')}</p></div>}
+            {dayTasks.length
+              ? dayTasks.map((task) =>
+                  view === 'week' ? (
+                    <CalendarTaskPreview
+                      key={task.id}
+                      task={task}
+                      projectLabel={task.proyecto_id ? projectLabels[task.proyecto_id] : undefined}
+                      onViewDetails={() => onEditTask(task)}
+                    />
+                  ) : (
+                    renderCard(task)
+                  )
+                )
+              : <div className="workspace-empty"><CalendarDays size={22} aria-hidden="true" /><p>{t('No hay tareas programadas para este día.')}</p></div>}
           </div>
         </section>;
       })}

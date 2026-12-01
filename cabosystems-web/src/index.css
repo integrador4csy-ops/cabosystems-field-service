@@ -1,4 +1,3 @@
-@import url("https://fonts.googleapis.com/css2?family=Outfit:wght@100..900&display=swap");
 @import "tailwindcss";
 
 @theme {
@@ -60,6 +59,13 @@
     --app-zoom: 1.1;
     --app-viewport-height: calc(100dvh / var(--app-zoom));
     --app-viewport-width: calc(100vw / var(--app-zoom));
+    --csy-modal-backdrop: rgba(15, 23, 42, 0.45);
+    --csy-modal-blur: blur(2px);
+    --csy-modal-z: 10000;
+    --csy-modal-radius: 20px;
+    --csy-modal-border: 1px solid rgba(0, 0, 0, 0.08);
+    --csy-modal-shadow: 0 16px 40px -8px rgba(0, 0, 0, 0.22);
+    --csy-modal-divider: 1px solid #f1f5f9;
   }
   html { zoom: var(--app-zoom); }
 
@@ -105,19 +111,33 @@
 }
 
 /* Custom Scrollbars */
-::-webkit-scrollbar {
-  width: 5px;
-  height: 5px;
+:root {
+  --scrollbar-thumb: #64748b;
+  --scrollbar-thumb-hover: #f78c26;
+  --scrollbar-track: #f1f5f9;
 }
-::-webkit-scrollbar-track {
-  background: #f1f5f9;
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
 }
-::-webkit-scrollbar-thumb {
-  background: #cbd5e1;
-  border-radius: 999px;
-}
-::-webkit-scrollbar-thumb:hover {
-  background: #f78c26;
+@supports not (scrollbar-color: auto) {
+  * {
+    scrollbar-width: auto;
+  }
+  ::-webkit-scrollbar {
+    width: 5px;
+    height: 5px;
+  }
+  ::-webkit-scrollbar-track {
+    background: var(--scrollbar-track);
+  }
+  ::-webkit-scrollbar-thumb {
+    background: var(--scrollbar-thumb);
+    border-radius: 999px;
+  }
+  ::-webkit-scrollbar-thumb:hover {
+    background: var(--scrollbar-thumb-hover);
+  }
 }
 
 /* Floating Map Controls - Clean White Minimalist */

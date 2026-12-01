@@ -38,18 +38,20 @@ export function TypingIndicator({ names, language }: TypingIndicatorProps) {
     return () => animations.forEach(animation => animation.stop());
   }, [dots, label, reduceMotion]);
 
+  if (!label) return null;
+
   return <View style={styles.slot} accessibilityLiveRegion="polite">
-    {label ? <View style={styles.content}>
+    <View style={styles.content}>
       <Text style={styles.label}>{label}</Text>
       <View style={styles.dots} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
         {dots.map((dot, index) => <Animated.View key={index} style={[styles.dot, { opacity: dot, transform: [{ translateY: dot.interpolate({ inputRange: [0.35, 1], outputRange: [0, -2] }) }] }]} />)}
       </View>
-    </View> : null}
+    </View>
   </View>;
 }
 
 const styles = StyleSheet.create({
-  slot: { minHeight: 26, justifyContent: 'center', paddingHorizontal: 16, backgroundColor: P.white },
+  slot: { minHeight: 22, justifyContent: 'center', paddingHorizontal: 16, paddingBottom: 2, backgroundColor: P.white },
   content: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   label: { fontFamily: 'Outfit_500Medium', fontSize: 11, color: P.slate, opacity: 0.72 },
   dots: { flexDirection: 'row', alignItems: 'center', gap: 4 },

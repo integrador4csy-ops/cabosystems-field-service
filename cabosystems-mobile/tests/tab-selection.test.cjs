@@ -57,9 +57,10 @@ test('one position drives the capsule, icon and label without JS renders between
     assert.equal(style('tab-icon-light-chat').opacity, 1);
     assert.equal(style('tab-label-chat').color, '#FFFFFF');
     assert.equal(style('tab-label-index').color, '#343e48');
-    // La cápsula se desliza con un muelle: se detiene sin tirón.
+    // La cápsula se desliza con una duración fija (no un muelle que se estira
+    // según la distancia) y respeta reducir movimiento.
     assert.ok(api.animations.length > 0);
-    assert.ok(api.animations.every(animation => animation.config.reduceMotion === 'system' && typeof animation.config.damping === 'number'));
+    assert.ok(api.animations.every(animation => animation.config.reduceMotion === 'system' && typeof animation.config.duration === 'number'));
     assert.equal(renderer.root.findByProps({ testID: 'connected-tab-capsule' }).props.style[0].backgroundColor, '#f78c26');
     assert.equal(renderer.root.findByProps({ testID: 'connected-tab-capsule' }).props.style[0].borderRadius, 26);
     assert.equal(renderer.root.findByProps({ testID: 'connected-tab-capsule' }).props.style[0].top, 5);

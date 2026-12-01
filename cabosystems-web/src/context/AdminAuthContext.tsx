@@ -21,6 +21,8 @@ interface AdminAuthContextType {
     fecha_nacimiento?: string | null;
   }) => Promise<{ success: boolean; error?: string }>;
   refreshAdminProfile: () => Promise<void>;
+  authErrorMessage: string | null;
+  setAuthErrorMessage: (msg: string | null) => void;
 }
 
 const AdminAuthContext = createContext<AdminAuthContextType | undefined>(undefined);
@@ -31,6 +33,7 @@ export const AdminAuthProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   const [loading, setLoading] = useState(true);
   const [isLoginModalOpen, setIsLoginModalOpen] = useState(false);
   const [isEditProfileModalOpen, setIsEditProfileModalOpen] = useState(false);
+  const [authErrorMessage, setAuthErrorMessage] = useState<string | null>(null);
   const profileRequests = useRef(new SessionProfileRequest<Profile>());
   const authVersion = useRef(0);
   const selectedUserId = useRef<string | null>(null);
@@ -89,7 +92,16 @@ export const AdminAuthProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       selectUser(next);
       setIsLoginModalOpen(!next);
       if (next) {
-        await fetchAdminProfile(next.id, next.email);
+        const prof = await fetchAdminProfile(next.id, next.email);
+        if (prof && prof.activo === false) {
+          await supabase.auth.signOut();
+          selectUser(null);
+          setAdminProfile(null);
+          setIsLoginModalOpen(true);
+          setAuthErrorMessage('Tu cuenta se encuentra suspendida. Por favor, ponte en contacto con el administrador.');
+          if (isMounted && authVersion.current === version) setLoading(false);
+          return;
+        }
       }
       if (isMounted && authVersion.current === version) setLoading(false);
     };
@@ -152,8 +164,22 @@ export const AdminAuthProvider: React.FC<{ children: React.ReactNode }> = ({ chi
           // Warning if not strictly admin, but still allow if authorized
         }
 
+        if (profile && profile.activo === false) {
+          await supabase.auth.signOut();
+          selectUser(null);
+          setAdminProfile(null);
+          setIsLoginModalOpen(true);
+          const suspendedMsg = 'Tu cuenta se encuentra suspendida. Por favor, ponte en contacto con el administrador.';
+          setAuthErrorMessage(suspendedMsg);
+          return {
+            success: false,
+            error: suspendedMsg,
+          };
+        }
+
         if (!profile) return { success: false, error: 'La sesión cambió. Intenta de nuevo.' };
         setIsLoginModalOpen(false);
+        setAuthErrorMessage(null);
         return { success: true };
       }
 
@@ -198,13 +224,18 @@ export const AdminAuthProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         updatePayload.fecha_nacimiento = data.fecha_nacimiento?.trim() || null;
       }
 
-      const { error } = await supabase
+      const { data: updated, error } = await supabase
         .from('profiles')
         .update(updatePayload)
-        .eq('id', user.id);
+        .eq('id', user.id)
+        .select('id, nombre, avatar_url, fecha_nacimiento')
+        .maybeSingle();
 
       if (error) {
         throw error;
+      }
+      if (!updated) {
+        return { success: false, error: 'No se pudo actualizar el perfil en la base de datos (sin permisos).' };
       }
       if (version !== authVersion.current) return { success: false, error: 'La sesión cambió. Intenta de nuevo.' };
 
@@ -212,15 +243,15 @@ export const AdminAuthProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         prev
           ? {
               ...prev,
-              nombre: data.nombre.trim(),
-              avatar_url: data.avatar_url,
-              fecha_nacimiento: data.fecha_nacimiento !== undefined ? (data.fecha_nacimiento?.trim() || null) : prev.fecha_nacimiento,
+              nombre: updated.nombre ?? data.nombre.trim(),
+              avatar_url: updated.avatar_url ?? null,
+              fecha_nacimiento: updated.fecha_nacimiento ?? null,
             }
           : {
               id: user.id,
-              nombre: data.nombre.trim(),
-              avatar_url: data.avatar_url,
-              fecha_nacimiento: data.fecha_nacimiento?.trim() || null,
+              nombre: updated.nombre ?? data.nombre.trim(),
+              avatar_url: updated.avatar_url ?? null,
+              fecha_nacimiento: updated.fecha_nacimiento ?? null,
               rol: 'aux_instalacion',
               activo: false,
               email: user.email,
@@ -240,6 +271,37 @@ export const AdminAuthProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     }
   };
 
+  // Realtime check: if current user is suspended while logged in, disconnect immediately
+  useEffect(() => {
+    if (!user?.id) return;
+    const channel = supabase
+      .channel(`admin-user-active-status-${user.id}`)
+      .on(
+        'postgres_changes',
+        {
+          event: 'UPDATE',
+          schema: 'public',
+          table: 'profiles',
+          filter: `id=eq.${user.id}`,
+        },
+        (payload) => {
+          const updated = payload.new as Profile;
+          if (updated && updated.activo === false) {
+            void supabase.auth.signOut();
+            selectUser(null);
+            setAdminProfile(null);
+            setIsLoginModalOpen(true);
+            setAuthErrorMessage('Tu cuenta se encuentra suspendida. Por favor, ponte en contacto con el administrador.');
+          }
+        }
+      )
+      .subscribe();
+
+    return () => {
+      supabase.removeChannel(channel);
+    };
+  }, [user?.id, selectUser]);
+
   const isAdmin = Boolean(user && adminProfile?.rol === 'admin' && adminProfile.activo === true);
 
   return (
@@ -257,6 +319,8 @@ export const AdminAuthProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         logout,
         updateAdminProfile,
         refreshAdminProfile,
+        authErrorMessage,
+        setAuthErrorMessage,
       }}
     >
       {children}

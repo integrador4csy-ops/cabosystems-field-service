@@ -7,8 +7,9 @@ import { fileURLToPath } from 'node:url';
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const source = readFileSync(path.join(root, 'src/components/layout/NotificationCenter.tsx'), 'utf8');
 
-test('opening the notification panel marks every current notification as read', () => {
-  assert.match(source, /const toggleNotifications = \(\) => \{[\s\S]*?if \(open\)[\s\S]*?setOpen\(true\);[\s\S]*?void markAllRead\(\);[\s\S]*?\};/);
-  assert.match(source, /aria-expanded=\{open\} onClick=\{toggleNotifications\}/);
-  assert.match(source, /update\(\{ read_at: readAt \}\)\.eq\('user_id', user\.id\)\.is\('read_at', null\)/);
+test('notification center toggles panel cleanly, hydrates group photos and marks unread via action or item click', () => {
+  assert.match(source, /onClick=\{\(\) => setOpen\(\(prev\) => !prev\)\}/);
+  assert.match(source, /from\('chat_grupos'\)[\s\S]*?\.select\('id, nombre, foto_url'\)/);
+  assert.match(source, /onClick=\{\(\) => void markAllRead\(\)\}/);
+  assert.match(source, /\.update\(\{ read_at: readAt \}\)\s*\.eq\('user_id', user(?:\.id|Id)\)\s*\.is\('read_at', null\)/);
 });

@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo, useCallback } from 'react';
+import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import {
   BackHandler,
   Pressable,
@@ -9,7 +9,7 @@ import {
 } from 'react-native';
 import {
   ClipboardList,
-  Calendar,
+  Folder,
   Camera,
   MapPinned,
   MessageSquare,
@@ -32,7 +32,8 @@ import { startChatBackgroundSync } from '@/lib/chatBackgroundSync';
 import { restoreChatRooms } from '@/lib/chatRoomCache';
 import { preloadAgendaData } from '@/lib/agendaWindowService';
 import { preloadUsersData } from './users';
-import { ConnectedTabBarProvider, ConnectedTabBackground, ConnectedTabButton, ConnectedTabIcon, ConnectedTabLabel } from '@/components/ConnectedTabBar';
+import { TrackingMapLayer } from './maps';
+import { ConnectedTabBarProvider, ConnectedTabBackground, ConnectedTabButton, ConnectedTabIcon, ConnectedTabLabel, useTabSelect } from '@/components/ConnectedTabBar';
 
 
 
@@ -54,9 +55,24 @@ const TabBarIcon = React.memo(function TabBarIcon({
   );
 });
 
-const renderTabButton = (props: any) => {
-  return <ConnectedTabButton {...props} />;
+const TabButton = ({ tab, ...props }: { tab: string } & React.ComponentProps<typeof ConnectedTabButton>) => {
+  const selectTab = useTabSelect();
+  return (
+    <ConnectedTabButton
+      {...props}
+      onPress={(event) => {
+        // Mueve la cápsula en el mismo toque; la navegación llega ~80 ms después.
+        selectTab(tab);
+        props.onPress?.(event);
+      }}
+    />
+  );
 };
+
+const renderTasksButton = (props: any) => <TabButton {...props} tab="index" />;
+const renderChatButton = (props: any) => <TabButton {...props} tab="chat" />;
+const renderTrackingButton = (props: any) => <TabButton {...props} tab="maps" />;
+const renderScheduleButton = (props: any) => <TabButton {...props} tab="schedule" />;
 
 const TasksLabel = ({ children }: any) => <ConnectedTabLabel tab="index">{children}</ConnectedTabLabel>;
 const ScheduleLabel = ({ children }: any) => <ConnectedTabLabel tab="schedule">{children}</ConnectedTabLabel>;
@@ -81,7 +97,7 @@ const TasksIcon = ({ color, focused }: { color: any; focused: boolean }) => (
   <TabBarIcon tab="index" Icon={ClipboardList} color={color} focused={focused} />
 );
 const ScheduleIcon = ({ color, focused }: { color: any; focused: boolean }) => (
-  <TabBarIcon tab="schedule" Icon={Calendar} color={color} focused={focused} />
+  <TabBarIcon tab="schedule" Icon={Folder} color={color} focused={focused} />
 );
 const UsersIcon = ({ color, focused }: { color: any; focused: boolean }) => (
   <TabBarIcon tab="users" Icon={Users} color={color} focused={focused} />
@@ -97,6 +113,7 @@ function FloatingActionButton(props: any) {
   const focused = props['aria-selected'] === true || props.accessibilityState?.selected === true;
   const iconColor = focused ? '#FFFFFF' : 'rgba(0,0,0,0.58)';
   const router = useRouter();
+  const selectTab = useTabSelect();
   const { user } = useAuth();
   const { selectedProject } = useProjects();
   const { t } = useTranslation();
@@ -142,6 +159,8 @@ function FloatingActionButton(props: any) {
           if (focused) return;
           const targetId = selectedProject?.id || 'villa';
           const checkType = isCheckedIn ? 'check_out' : 'check_in';
+          // La cápsula acompaña el toque, no la navegación.
+          selectTab('fab');
           router.navigate({ pathname: '/(tabs)/fab', params: { id: targetId, type: checkType } });
         }}
       >
@@ -171,7 +190,18 @@ function PreparedTabLayout() {
     profile?.rol === 'admin' ||
     profile?.rol === 'supervisor_instalacion' ||
     profile?.rol === 'aux_operaciones';
-  const tabOrder = useMemo(() => isAdmin ? ['index', 'maps', 'schedule', 'users', 'chat'] : ['fab', 'index', 'schedule', 'chat'], [isAdmin]);
+  const tabOrder = useMemo(() => isAdmin ? ['index', 'maps', 'schedule', 'chat'] : ['fab', 'index', 'schedule', 'chat'], [isAdmin]);
+
+  // El mapa de Tracking se monta una sola vez en una capa persistente
+  // (TrackingMapLayer) fuera del navegador de pestañas: así el MapView nativo
+  // no se destruye al cambiar de pestaña y no hay destello gris al volver.
+  // El ref se marca en el mismo render en que la ruta se activa para que la
+  // capa aparezca junto con la escena (sin un frame de fondo al descubierto).
+  const onMapsRoute = pathname.includes('maps');
+  const trackingVisitedRef = useRef(false);
+  if (onMapsRoute) trackingVisitedRef.current = true;
+  const [trackingWarm, setTrackingWarm] = useState(false);
+  const showTrackingLayer = trackingVisitedRef.current || trackingWarm;
 
   const currentTab = segments[1] || (
     pathname.includes('schedule') ? 'schedule' :
@@ -208,13 +238,28 @@ function PreparedTabLayout() {
     if (!mainReady) return afterTabPaint(markMainReady);
   }, [mainReady, markMainReady]);
 
+  // Precalienta el mapa de Tracking después del primer pintado (solo para
+  // roles que ven la pestaña): al entrar la primera vez los tiles ya están
+  // cargados en vez del gris del contenedor.
+  useEffect(() => {
+    if (trackingWarm || !mainReady || !tabOrder.includes('maps')) return;
+    const warm = () => setTrackingWarm(true);
+    const handle = typeof requestIdleCallback === 'function'
+      ? requestIdleCallback(warm, { timeout: 6000 })
+      : setTimeout(warm, 4000);
+    return () => {
+      if (typeof requestIdleCallback === 'function') cancelIdleCallback(handle as any);
+      else clearTimeout(handle as any);
+    };
+  }, [trackingWarm, mainReady, tabOrder]);
+
   useEffect(() => {
     if (!mainReady || !profile?.activo || !profile.id) return;
     const owner = profile.id;
     const stop = prepareTabs([
       async () => { await preloadAgendaData(owner); },
       async () => { await restoreChatRooms(owner); },
-      async () => { if (isAdmin) await preloadUsersData(owner); },
+      // Preload projects & agenda window data without blocking tab bar
     ], 2);
     return stop;
   }, [mainReady, profile?.id, profile?.activo, isAdmin, router]);
@@ -248,11 +293,16 @@ function PreparedTabLayout() {
     const ordered = orderTabBarState(props.state, tabOrder);
     const focusedRoute = ordered.routes[ordered.index]?.name ?? '';
     return (
-      <ConnectedTabBarProvider tabs={tabOrder} activeTab={focusedRoute}>
-        <BottomTabBar {...props} state={ordered} />
-      </ConnectedTabBarProvider>
+      <>
+        {/* La capa de Tracking se dibuja después de las escenas y antes de la
+            barra: el mapa queda tibio entre pestañas sin tapar los botones. */}
+        {showTrackingLayer ? <TrackingMapLayer active={onMapsRoute} /> : null}
+        <ConnectedTabBarProvider tabs={tabOrder} activeTab={focusedRoute}>
+          <BottomTabBar {...props} state={ordered} />
+        </ConnectedTabBarProvider>
+      </>
     );
-  }, [tabOrder]);
+  }, [tabOrder, showTrackingLayer, onMapsRoute]);
   const bottomInset = Math.max(insets.bottom, BOTTOM_BAR_MIN_INSET);
   const { width: windowWidth } = useWindowDimensions();
   const isTablet = windowWidth >= 600;
@@ -291,10 +341,14 @@ function PreparedTabLayout() {
         <Tabs
         backBehavior="none"
         tabBar={renderOrderedTabBar}
-        // Keep the native map surface attached while another tab is active.
-        // Detaching it blocks Android's UI thread during Tracking -> Schedule
-        // and react-native-maps keeps part of the old surface alive anyway.
-        detachInactiveScreens={false}
+        // Las escenas inactivas se desmontan: mantenerlas adjuntas (con
+        // detachInactiveScreens en false) filtraba ~9 MB nativos por cada
+        // cambio de pestaña hasta cerrar la app por OutOfMemory en Expo Go
+        // (heap Java de 256 MB). Con el desmontaje activo la fuga baja a
+        // ~1,5 MB por cambio. Medido en el Xiaomi 2602BPC18G.
+        // Tracking es la excepción: su mapa vive en TrackingMapLayer, fuera
+        // del navegador, para no parpadear al entrar a la pestaña.
+        detachInactiveScreens={true}
         screenLayout={renderScreenLayout}
         screenOptions={{
           lazy: false,
@@ -304,7 +358,6 @@ function PreparedTabLayout() {
           tabBarActiveBackgroundColor: 'transparent',
           tabBarInactiveTintColor: 'rgba(0,0,0,0.58)',
           tabBarLabelPosition: 'below-icon',
-          tabBarButton: renderTabButton,
           tabBarLabel: renderTabBarLabel,
           tabBarBackground: renderTabBarBackground,
           tabBarStyle,
@@ -318,6 +371,7 @@ function PreparedTabLayout() {
             title: t('nav.tasks'),
             tabBarIcon: TasksIcon,
             tabBarLabel: TasksLabel,
+            tabBarButton: renderTasksButton,
           }}
         />
         <Tabs.Screen
@@ -337,6 +391,7 @@ function PreparedTabLayout() {
             title: t('nav.chat'),
             tabBarIcon: ChatIcon,
             tabBarLabel: ChatLabel,
+            tabBarButton: renderChatButton,
           }}
         />
         <Tabs.Screen
@@ -346,6 +401,9 @@ function PreparedTabLayout() {
             tabBarIcon: MapsIcon,
             tabBarLabel: MapsLabel,
             href: isAdmin ? undefined : null,
+            // Expo Router no permite href junto con tabBarButton: solo se
+            // inyecta cuando la pestaña está visible.
+            tabBarButton: isAdmin ? renderTrackingButton : undefined,
           }}
         />
         <Tabs.Screen
@@ -354,7 +412,7 @@ function PreparedTabLayout() {
             title: t('nav.team'),
             tabBarIcon: UsersIcon,
             tabBarLabel: UsersLabel,
-            href: isAdmin ? undefined : null,
+            href: null,
           }}
         />
         <Tabs.Screen
@@ -373,9 +431,10 @@ function PreparedTabLayout() {
         <Tabs.Screen
           name="schedule"
           options={{
-            title: t('nav.schedule'),
+            title: t('nav.projects'),
             tabBarIcon: ScheduleIcon,
             tabBarLabel: ScheduleLabel,
+            tabBarButton: renderScheduleButton,
           }}
         />
       </Tabs>

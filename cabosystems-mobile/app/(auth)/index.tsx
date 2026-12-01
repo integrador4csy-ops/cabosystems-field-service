@@ -44,11 +44,11 @@ export default function LoginScreen() {
   const [savedEmail, setSavedEmail] = useState('');
   const [tempCredentials, setTempCredentials] = useState<{ email: string; password: string } | null>(null);
 
-  const { signInWithEmail, authError, clearAuthError } = useAuth();
+  const { signInWithEmail, signInOfflineWithBiometrics, authError, clearAuthError } = useAuth();
   const router = useRouter();
   const { width, height } = useWindowDimensions();
   const isCompact = height < 700 || width < 360;
-  const logoWidth = Math.min(width * 0.68, 295);
+  const logoWidth = Math.min(width * 0.34, 140);
 
   // Inicializar verificación de hardware biométrico y credenciales guardadas
   useEffect(() => {
@@ -129,7 +129,7 @@ export default function LoginScreen() {
 
     setBiometricLoading(true);
     try {
-      const result = await performBiometricLogin(signInWithEmail);
+      const result = await performBiometricLogin(signInWithEmail, signInOfflineWithBiometrics);
       if (!result.success && result.error) {
         setLocalError(result.error);
       }
@@ -154,7 +154,7 @@ export default function LoginScreen() {
           <Image
             source={LOGO_DARK}
             defaultSource={LOGO_DARK}
-            style={{ width: logoWidth, height: logoWidth * (320 / 1000) }}
+            style={{ width: logoWidth, height: logoWidth }}
             resizeMode="contain"
             fadeDuration={0}
           />

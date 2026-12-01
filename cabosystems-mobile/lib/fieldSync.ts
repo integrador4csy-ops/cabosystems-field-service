@@ -12,6 +12,10 @@ import type { FieldRecord } from '@/types/database';
 let currentOwner = '';
 let online = false;
 let wake: (() => void) | undefined;
+let prepareOnlineSession: ((owner: string) => Promise<void>) | undefined;
+export function setFieldSyncSessionPreparer(preparer?: (owner: string) => Promise<void>) {
+  prepareOnlineSession = preparer;
+}
 const listeners = new Set<() => void>();
 export function subscribeFieldSync(callback: () => void) { listeners.add(callback); return () => { listeners.delete(callback); }; }
 function notify() { listeners.forEach(listener => { try { listener(); } catch { /* UI listeners cannot invalidate a durable save. */ } }); }
@@ -46,7 +50,10 @@ export function startFieldSync(owner: string) {
     timer = undefined;
     if (stopped || !active(owner)) return;
     running = true;
-    try { await drain(owner); }
+    try {
+      if (prepareOnlineSession) await prepareOnlineSession(owner);
+      await drain(owner);
+    }
     catch { notify(); }
     finally {
       try {

@@ -13,17 +13,16 @@ import Animated, {
   withSpring,
   withTiming,
 } from 'react-native-reanimated';
-import { Video, Camera, Image as ImageIcon, FileText } from 'lucide-react-native';
-import { Colors } from '@/constants/Theme';
-import { CHAT_COPY } from '@/lib/chatCopy';
+import { Image as ImageIcon, MapPin, BarChart2, FileText } from 'lucide-react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTranslation } from '@/lib/i18n';
 
 export interface ChatAttachmentMenuProps {
   visible: boolean;
   onClose: () => void;
-  onTakePhoto: () => void;
-  onRecordVideo: () => void;
   onPickMedia: () => void;
+  onShareLocation: () => void;
+  onCreatePoll: () => void;
   onPickDocument: () => void;
   bottomOffset?: number;
 }
@@ -31,33 +30,61 @@ export interface ChatAttachmentMenuProps {
 export const ChatAttachmentMenu = React.memo(function ChatAttachmentMenu({
   visible,
   onClose,
-  onTakePhoto,
-  onRecordVideo,
   onPickMedia,
+  onShareLocation,
+  onCreatePoll,
   onPickDocument,
-  bottomOffset = 64,
 }: ChatAttachmentMenuProps) {
   const { language } = useTranslation();
-  const c = CHAT_COPY[language];
+  const insets = useSafeAreaInsets();
+  const isEn = language === 'en';
   const progress = useSharedValue(0);
 
   useEffect(() => {
     if (visible) {
-      progress.value = withSpring(1, { damping: 20, stiffness: 280, mass: 0.8 });
+      progress.value = withSpring(1, { damping: 22, stiffness: 280, mass: 0.85 });
     } else {
       progress.value = withTiming(0, { duration: 150 });
     }
   }, [visible, progress]);
 
-  const cardAnimatedStyle = useAnimatedStyle(() => ({
+  const sheetAnimatedStyle = useAnimatedStyle(() => ({
     opacity: progress.value,
-    transform: [
-      { translateY: (1 - progress.value) * 16 },
-      { scale: 0.9 + 0.1 * progress.value },
-    ],
+    transform: [{ translateY: (1 - progress.value) * 60 }],
   }));
 
   if (!visible) return null;
+
+  const items = [
+    {
+      key: 'gallery',
+      label: isEn ? 'Gallery' : 'Galería',
+      color: '#f78c26',
+      icon: ImageIcon,
+      onPress: onPickMedia,
+    },
+    {
+      key: 'location',
+      label: isEn ? 'Location' : 'Ubicación',
+      color: '#f78c26',
+      icon: MapPin,
+      onPress: onShareLocation,
+    },
+    {
+      key: 'poll',
+      label: isEn ? 'Poll' : 'Encuesta',
+      color: '#f78c26',
+      icon: BarChart2,
+      onPress: onCreatePoll,
+    },
+    {
+      key: 'documents',
+      label: isEn ? 'Documents' : 'Documentos',
+      color: '#f78c26',
+      icon: FileText,
+      onPress: onPickDocument,
+    },
+  ];
 
   return (
     <Modal
@@ -68,107 +95,47 @@ export const ChatAttachmentMenu = React.memo(function ChatAttachmentMenu({
       statusBarTranslucent
     >
       <View style={styles.overlay}>
-        {/* Backdrop táctil para cerrar */}
         <Pressable
           style={StyleSheet.absoluteFill}
           onPress={onClose}
-          accessibilityLabel={c.close}
+          accessibilityLabel={isEn ? 'Close' : 'Cerrar'}
           accessibilityRole="button"
         />
 
-        {/* Menú anclado que emerge desde el icono hacia arriba */}
         <Animated.View
           style={[
-            styles.card,
-            { bottom: bottomOffset, left: 14 },
-            cardAnimatedStyle,
+            styles.sheet,
+            { paddingBottom: Math.max(20, insets.bottom + 14) },
+            sheetAnimatedStyle,
           ]}
           accessibilityRole="menu"
         >
-          {/* Opción 1: Grabar Video */}
-          <Pressable
-            accessibilityRole="menuitem"
-            accessibilityLabel={`${c.recordVideo}, ${c.recordVideoDesc}`}
-            onPress={() => {
-              onClose();
-              onRecordVideo();
-            }}
-            style={({ pressed }) => [styles.item, pressed && styles.itemPressed]}
-          >
-            <View style={[styles.iconBadge, { backgroundColor: Colors.primary }]}>
-              <Video size={19} color="#FFFFFF" strokeWidth={2.4} />
-            </View>
-            <View style={styles.itemTextContainer}>
-              <Text style={styles.itemTitle}>{c.recordVideo}</Text>
-              <Text style={styles.itemSubtitle}>{c.recordVideoDesc}</Text>
-            </View>
-          </Pressable>
+          <View style={styles.handle} />
 
-          <View style={styles.divider} />
-
-          {/* Opción 2: Tomar Foto */}
-          <Pressable
-            accessibilityRole="menuitem"
-            accessibilityLabel={`${c.takePhoto}, ${c.takePhotoDesc}`}
-            onPress={() => {
-              onClose();
-              onTakePhoto();
-            }}
-            style={({ pressed }) => [styles.item, pressed && styles.itemPressed]}
-          >
-            <View style={[styles.iconBadge, { backgroundColor: Colors.success }]}>
-              <Camera size={19} color="#FFFFFF" strokeWidth={2.4} />
-            </View>
-            <View style={styles.itemTextContainer}>
-              <Text style={styles.itemTitle}>{c.takePhoto}</Text>
-              <Text style={styles.itemSubtitle}>{c.takePhotoDesc}</Text>
-            </View>
-          </Pressable>
-
-          <View style={styles.divider} />
-
-          {/* Opción 3: Fotos y Videos de la Galería */}
-          <Pressable
-            accessibilityRole="menuitem"
-            accessibilityLabel={`${c.galleryMedia}, ${c.galleryMediaDesc}`}
-            onPress={() => {
-              onClose();
-              onPickMedia();
-            }}
-            style={({ pressed }) => [styles.item, pressed && styles.itemPressed]}
-          >
-            <View style={[styles.iconBadge, { backgroundColor: Colors.info }]}>
-              <ImageIcon size={19} color="#FFFFFF" strokeWidth={2.4} />
-            </View>
-            <View style={styles.itemTextContainer}>
-              <Text style={styles.itemTitle}>{c.galleryMedia}</Text>
-              <Text style={styles.itemSubtitle}>{c.galleryMediaDesc}</Text>
-            </View>
-          </Pressable>
-
-          <View style={styles.divider} />
-
-          {/* Opción 4: Documento */}
-          <Pressable
-            accessibilityRole="menuitem"
-            accessibilityLabel={`${c.document}, ${c.documentDesc}`}
-            onPress={() => {
-              onClose();
-              onPickDocument();
-            }}
-            style={({ pressed }) => [styles.item, pressed && styles.itemPressed]}
-          >
-            <View style={[styles.iconBadge, { backgroundColor: Colors.textSecondary }]}>
-              <FileText size={19} color="#FFFFFF" strokeWidth={2.4} />
-            </View>
-            <View style={styles.itemTextContainer}>
-              <Text style={styles.itemTitle}>{c.document}</Text>
-              <Text style={styles.itemSubtitle}>{c.documentDesc}</Text>
-            </View>
-          </Pressable>
-
-          {/* Indicador flecha/caret hacia el icono del clip */}
-          <View style={styles.pointerArrow} />
+          <View style={styles.grid}>
+            {items.map((item) => {
+              const Icon = item.icon;
+              return (
+                <Pressable
+                  key={item.key}
+                  accessibilityRole="menuitem"
+                  accessibilityLabel={item.label}
+                  onPress={() => {
+                    onClose();
+                    item.onPress();
+                  }}
+                  style={({ pressed }) => [styles.tile, pressed && styles.tilePressed]}
+                >
+                  <View style={styles.pill}>
+                    <Icon size={22} color={item.color} strokeWidth={2.2} />
+                  </View>
+                  <Text style={styles.tileLabel} numberOfLines={1}>
+                    {item.label}
+                  </Text>
+                </Pressable>
+              );
+            })}
+          </View>
         </Animated.View>
       </View>
     </Modal>
@@ -178,89 +145,65 @@ export const ChatAttachmentMenu = React.memo(function ChatAttachmentMenu({
 const styles = StyleSheet.create({
   overlay: {
     flex: 1,
-    backgroundColor: 'rgba(15, 23, 42, 0.28)',
+    justifyContent: 'flex-end',
+    backgroundColor: 'rgba(0,0,0,0.35)',
   },
-  card: {
-    position: 'absolute',
-    width: 258,
+  sheet: {
     backgroundColor: '#FFFFFF',
-    borderRadius: 20,
-    paddingVertical: 6,
-    paddingHorizontal: 6,
-    borderWidth: 1,
-    borderColor: '#E4E7EC',
+    borderTopLeftRadius: 24,
+    borderTopRightRadius: 24,
+    paddingTop: 10,
+    paddingHorizontal: 14,
     ...Platform.select({
       ios: {
-        shadowColor: '#0F172A',
-        shadowOffset: { width: 0, height: 10 },
-        shadowOpacity: 0.16,
-        shadowRadius: 20,
+        shadowColor: '#000000',
+        shadowOffset: { width: 0, height: -6 },
+        shadowOpacity: 0.12,
+        shadowRadius: 16,
       },
       android: {
-        elevation: 12,
+        elevation: 16,
       },
-      default: {
-        shadowColor: '#0F172A',
-        shadowOffset: { width: 0, height: 10 },
-        shadowOpacity: 0.16,
-        shadowRadius: 20,
-      },
+      default: {},
     }),
   },
-  item: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12,
-    paddingVertical: 10,
-    paddingHorizontal: 10,
-    borderRadius: 14,
-    minHeight: 52,
-  },
-  itemPressed: {
-    backgroundColor: 'rgba(247, 140, 38, 0.08)',
-  },
-  iconBadge: {
+  handle: {
+    alignSelf: 'center',
     width: 38,
-    height: 38,
-    borderRadius: 19,
+    height: 4,
+    borderRadius: 2,
+    backgroundColor: 'rgba(52,62,72,0.25)',
+    marginBottom: 18,
+  },
+  grid: {
+    flexDirection: 'row',
+    justifyContent: 'space-around',
+    alignItems: 'flex-start',
+    paddingVertical: 6,
+  },
+  tile: {
+    alignItems: 'center',
+    width: 76,
+    gap: 8,
+  },
+  tilePressed: {
+    opacity: 0.72,
+    transform: [{ scale: 0.96 }],
+  },
+  pill: {
+    width: 64,
+    height: 48,
+    borderRadius: 24,
+    borderWidth: 1.5,
+    borderColor: '#f78c26',
+    backgroundColor: '#FFFFFF',
     alignItems: 'center',
     justifyContent: 'center',
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.1,
-    shadowRadius: 4,
-    elevation: 2,
   },
-  itemTextContainer: {
-    flex: 1,
-    gap: 2,
-  },
-  itemTitle: {
-    fontFamily: 'Outfit_600SemiBold',
-    fontSize: 14,
-    color: '#1D2939',
-    letterSpacing: -0.2,
-  },
-  itemSubtitle: {
-    fontFamily: 'Outfit_400Regular',
-    fontSize: 11,
-    color: '#667085',
-  },
-  divider: {
-    height: 1,
-    backgroundColor: '#F2F4F7',
-    marginHorizontal: 8,
-  },
-  pointerArrow: {
-    position: 'absolute',
-    bottom: -6,
-    left: 28,
-    width: 12,
-    height: 12,
-    backgroundColor: '#FFFFFF',
-    transform: [{ rotate: '45deg' }],
-    borderBottomWidth: 1,
-    borderRightWidth: 1,
-    borderColor: '#E4E7EC',
+  tileLabel: {
+    fontFamily: 'Outfit_500Medium',
+    fontSize: 12.5,
+    color: '#343e48',
+    textAlign: 'center',
   },
 });

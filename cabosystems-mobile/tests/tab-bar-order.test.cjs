@@ -29,9 +29,12 @@ test('admin Maps tab is separate from the villa locations stack route',()=>{
  assert.match(root,/Stack\.Screen name="locations"/);
 });
 
-test('tab scenes stay attached so leaving the native map does not block the next tab',()=>{
+test('inactive tab scenes detach so switching tabs does not leak memory',()=>{
  const layout=fs.readFileSync(path.join(__dirname,'../app/(tabs)/_layout.tsx'),'utf8');
- assert.match(layout,/detachInactiveScreens=\{false\}/);
+ // Mantener las escenas adjuntas filtraba ~9 MB por cambio de pestaña y
+ // terminaba cerrando la app por OutOfMemory en Expo Go.
+ assert.doesNotMatch(layout,/detachInactiveScreens=\{false\}/);
+ assert.match(layout,/detachInactiveScreens/);
 });
 
 test('Android Back returns to Tasks only while a secondary tab is focused',()=>{

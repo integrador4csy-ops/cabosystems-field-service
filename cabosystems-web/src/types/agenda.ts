@@ -1,5 +1,5 @@
 export type AgendaKind = 'evento' | 'recordatorio';
-export type RecurrenceFrequency = 'ninguna' | 'diaria' | 'semanal' | 'mensual';
+export type RecurrenceFrequency = 'ninguna' | 'diaria' | 'semanal' | 'mensual' | 'anual';
 
 export interface EventRecurrence {
   repeticion: RecurrenceFrequency;
@@ -21,6 +21,7 @@ export interface CompanyEvent extends EventRecurrence {
   descripcion: string | null;
   tipo: AgendaKind;
   fecha: string;
+  fecha_fin?: string;
   hora: string | null;
   hora_fin?: string | null;
   ubicacion: string | null;

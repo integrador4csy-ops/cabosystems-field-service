@@ -39,26 +39,59 @@ export const AdminEditProfileModal: React.FC = () => {
 
   if (!isEditProfileModalOpen) return null;
 
+  const compressAvatar = (file: File): Promise<string> =>
+    new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onerror = () => reject(new Error('read_failed'));
+      reader.onload = (e) => {
+        const src = e.target?.result as string;
+        if (!src) {
+          reject(new Error('empty_result'));
+          return;
+        }
+        const img = new Image();
+        img.onerror = () => reject(new Error('decode_failed'));
+        img.onload = () => {
+          const maxDim = 256;
+          const scale = Math.min(1, maxDim / Math.max(img.width || 1, img.height || 1));
+          const width = Math.max(1, Math.round(img.width * scale));
+          const height = Math.max(1, Math.round(img.height * scale));
+          const canvas = document.createElement('canvas');
+          canvas.width = width;
+          canvas.height = height;
+          const ctx = canvas.getContext('2d');
+          if (!ctx) {
+            resolve(src);
+            return;
+          }
+          ctx.drawImage(img, 0, 0, width, height);
+          const webp = canvas.toDataURL('image/webp', 0.85);
+          resolve(webp.startsWith('data:image/webp') ? webp : canvas.toDataURL('image/jpeg', 0.85));
+        };
+        img.src = src;
+      };
+      reader.readAsDataURL(file);
+    });
+
   const handleProcessFile = (file: File) => {
     if (!file.type.startsWith('image/')) {
       setBanner({ type: 'error', text: t('modal.invalidImage') });
       return;
     }
 
-    if (file.size > 5 * 1024 * 1024) {
+    if (file.size > 10 * 1024 * 1024) {
       setBanner({ type: 'error', text: t('modal.imageTooLarge') });
       return;
     }
 
-    const reader = new FileReader();
-    reader.onload = (e) => {
-      const result = e.target?.result as string;
-      if (result) {
+    void compressAvatar(file)
+      .then((result) => {
         setAvatarUrl(result);
         setBanner(null);
-      }
-    };
-    reader.readAsDataURL(file);
+      })
+      .catch(() => {
+        setBanner({ type: 'error', text: t('modal.invalidImage') });
+      });
   };
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -307,18 +340,18 @@ export const AdminEditProfileModal: React.FC = () => {
             </div>
 
             {/* Submit Button */}
-            <div className="pt-2 flex items-center gap-2">
+            <div className="pt-3 flex items-center justify-end gap-2.5 border-t border-slate-100 mt-1">
               <button
                 type="button"
                 onClick={() => setIsEditProfileModalOpen(false)}
-                className="flex h-11 flex-1 items-center justify-center rounded-lg border border-slate-200 bg-slate-50 hover:bg-slate-100 text-xs font-semibold text-slate-600 transition-colors cursor-pointer"
+                className="inline-flex h-[38px] items-center justify-center rounded-full px-4 text-[13.5px] font-medium text-slate-600 hover:bg-slate-100 hover:text-slate-900 transition-colors cursor-pointer"
               >
                 {t('modal.cancel')}
               </button>
               <button
                 type="submit"
                 disabled={saving}
-                className="flex h-11 flex-1 items-center justify-center gap-2 rounded-lg bg-brand-500 hover:bg-brand-700 px-4 text-xs font-semibold text-white shadow-md transition-all transform  disabled:opacity-60 cursor-pointer"
+                className="inline-flex h-[38px] items-center justify-center gap-2 rounded-full bg-brand-500 hover:bg-brand-600 px-6 text-[13.5px] font-semibold text-white shadow-[0_2px_6px_rgba(247,140,38,0.28)] transition-all disabled:opacity-60 cursor-pointer"
               >
                 {saving ? (
                   <span className="flex items-center gap-2">

@@ -48,6 +48,18 @@ export function monthWorkWeeks(value: string): string[][] {
   return weeks;
 }
 
+const shortDayMonthFormatters = new Map<string, Intl.DateTimeFormat>();
+
+/** Format a YYYY-MM-DD key as short month/day using a cached Intl formatter. */
+export function formatShortDateKey(value: string, locale: string): string {
+  let formatter = shortDayMonthFormatters.get(locale);
+  if (!formatter) {
+    formatter = new Intl.DateTimeFormat(locale, { day: 'numeric', month: 'short' });
+    shortDayMonthFormatters.set(locale, formatter);
+  }
+  return formatter.format(parseDateKey(value));
+}
+
 export function isOverdue(task: Tarea, today = dateKey(new Date())): boolean {
   return Boolean(task.fecha_programada && task.fecha_programada < today && task.estatus !== 'completada');
 }

@@ -23,6 +23,10 @@ import {
   Eye,
   Play,
   Mic,
+  Pin,
+  PinOff,
+  Archive,
+  ArchiveRestore,
 } from 'lucide-react';
 import { getProjects } from '../../lib/projectsApi';
 import type { Proyecto } from '../../types/projects';
@@ -49,6 +53,9 @@ interface GroupInfoDrawerProps {
   group: ChatGroup | null;
   currentUserId: string;
   isGlobalAdmin: boolean;
+  isSystemAdmin?: boolean;
+  onTogglePin?: () => void;
+  onToggleArchive?: () => void;
   onGroupUpdated: () => void;
   onGroupDeleted: () => void;
 }
@@ -61,6 +68,9 @@ export const GroupInfoDrawer: React.FC<GroupInfoDrawerProps> = ({
   group,
   currentUserId,
   isGlobalAdmin,
+  isSystemAdmin = false,
+  onTogglePin,
+  onToggleArchive,
   onGroupUpdated,
   onGroupDeleted,
 }) => {
@@ -451,7 +461,7 @@ export const GroupInfoDrawer: React.FC<GroupInfoDrawerProps> = ({
           <div
             role="tablist"
             aria-label={t('Detalles del Grupo')}
-            className="grid grid-cols-3 gap-1 rounded-xl border border-slate-200 bg-slate-100 p-1"
+            className="grid grid-cols-3 gap-[3px] rounded-[9px] border border-slate-200 bg-slate-100 p-[3px]"
           >
             {([
               { id: 'members', label: t('Colaboradores') },
@@ -470,10 +480,10 @@ export const GroupInfoDrawer: React.FC<GroupInfoDrawerProps> = ({
                   aria-controls={`group-info-${tab.id}-panel`}
                   tabIndex={isActive ? 0 : -1}
                   onClick={() => setActiveTab(tab.id)}
-                  className={`min-h-11 rounded-lg px-2 py-2 text-[11px] font-semibold leading-tight transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#f78c26] ${
+                  className={`min-h-[34px] rounded-[7px] px-2 py-1.5 text-xs leading-tight transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#f78c26] ${
                     isActive
-                      ? 'bg-[#f78c26] text-white shadow-xs'
-                      : 'text-slate-600 hover:bg-white hover:text-[#343e48]'
+                      ? 'bg-[#f78c26] font-semibold text-white shadow-xs'
+                      : 'font-medium text-slate-600 hover:bg-slate-200 hover:text-slate-900'
                   }`}
                 >
                   {tab.label}
@@ -574,9 +584,11 @@ export const GroupInfoDrawer: React.FC<GroupInfoDrawerProps> = ({
                       {filtered
                         .filter((a) => a.tipo === 'imagen' || a.tipo === 'video')
                         .map((att) => (
-                          <div
+                          <button
                             key={att.id}
-                            className="group relative aspect-square overflow-hidden rounded-xl bg-slate-100 border border-slate-200 cursor-pointer"
+                            type="button"
+                            aria-label={att.tipo === 'video' ? (att.media_meta?.fileName || t('Abrir video')) : (att.contenido || t('Ver imagen'))}
+                            className="group relative block aspect-square w-full overflow-hidden rounded-xl bg-slate-100 border border-slate-200 p-0 text-left cursor-pointer"
                             onClick={() => {
                               if (att.tipo === 'imagen') {
                                 setLightboxImage({ url: att.media_url!, caption: att.contenido });
@@ -591,17 +603,17 @@ export const GroupInfoDrawer: React.FC<GroupInfoDrawerProps> = ({
                           >
                             {att.tipo === 'video' ? (
                               <>
-                                <video src={att.media_url!} className="h-full w-full object-cover" />
+                                <video src={att.media_url!} preload="none" muted playsInline className="h-full w-full object-cover" />
                                 <div className="absolute inset-0 bg-black/30 flex items-center justify-center">
                                   <div className="flex h-7 w-7 items-center justify-center rounded-full bg-black/60 text-white">
-                                    <Play size={14} className="fill-white translate-x-0.5" />
+                                    <Play size={14} aria-hidden="true" className="fill-white translate-x-0.5" />
                                   </div>
                                 </div>
                               </>
                             ) : (
-                              <img src={att.media_url!} alt="" className="h-full w-full object-cover transition-transform group-hover:scale-105" />
+                              <img src={att.media_url!} alt="" loading="lazy" decoding="async" className="h-full w-full object-cover transition-transform group-hover:scale-105" />
                             )}
-                          </div>
+                          </button>
                         ))}
                     </div>
                   )}
@@ -891,6 +903,37 @@ export const GroupInfoDrawer: React.FC<GroupInfoDrawerProps> = ({
               )}
             </div>
           </div>
+
+          {/* Quick Chat Actions: Pin (all users) & Archive (admins only) */}
+          {(onTogglePin || (isSystemAdmin && onToggleArchive)) && (
+            <div className="pt-4 border-t border-slate-100 space-y-2">
+              {onTogglePin && !group.archivado ? (
+                <button
+                  type="button"
+                  onClick={onTogglePin}
+                  className={`w-full flex items-center justify-center gap-2 rounded-lg border py-2.5 text-xs font-semibold transition-colors cursor-pointer ${
+                    group.is_pinned
+                      ? 'border-orange-200 bg-orange-50 text-[#c2410c] hover:bg-orange-100'
+                      : 'border-slate-200 bg-white text-[#343e48] hover:bg-slate-50'
+                  }`}
+                >
+                  {group.is_pinned ? <PinOff size={14} /> : <Pin size={14} />}
+                  <span>{group.is_pinned ? t("Desanclar chat") : t("Anclar chat")}</span>
+                </button>
+              ) : null}
+
+              {isSystemAdmin && onToggleArchive ? (
+                <button
+                  type="button"
+                  onClick={onToggleArchive}
+                  className="w-full flex items-center justify-center gap-2 rounded-lg border border-slate-200 bg-slate-50 py-2.5 text-xs font-semibold text-[#343e48] hover:bg-slate-100 transition-colors cursor-pointer"
+                >
+                  {group.archivado ? <ArchiveRestore size={14} /> : <Archive size={14} />}
+                  <span>{group.archivado ? t("Desarchivar chat") : t("Archivar chat")}</span>
+                </button>
+              ) : null}
+            </div>
+          )}
 
           {/* Danger Zone: Delete Group */}
           {isAdminOfGroup && (

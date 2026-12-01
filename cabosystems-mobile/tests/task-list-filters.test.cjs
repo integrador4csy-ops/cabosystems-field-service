@@ -29,3 +29,14 @@ test('responsible, villa and status conditions intersect', () => {
   const result = tasks.filter(task => task.villa === 'one' && task.status === 'pending' && matchesTaskAssignee(task, 'ana'));
   assert.deepEqual(result.map(task => task.id), ['ten']);
 });
+test('tareas queries disambiguate profiles via tareas_asignado_a_fkey', () => {
+  const apiSource = fs.readFileSync(path.join(__dirname, '../lib/api.ts'), 'utf8');
+  const matches = apiSource.match(/\.from\('tareas'\)[\s\S]{0,450}?\.select\([^)]*\)/g) || [];
+  assert.ok(matches.length >= 4);
+  for (const snippet of matches) {
+    assert.doesNotMatch(snippet, /\bprofiles\(/, snippet);
+    if (snippet.includes('profiles')) {
+      assert.match(snippet, /profiles!tareas_asignado_a_fkey\(/, snippet);
+    }
+  }
+});

@@ -5,7 +5,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { AgendaPalette as P } from '@/constants/Theme';
 import { dateKey, parseDateKey, shiftDate, shiftMonth, weekDates } from '@/lib/agenda';
 
-export function AgendaDatePicker({ date, today, locale, onSelect, compact = false, field = false, label, onBeforeOpen, onAfterClose }: { date: string; today: string; locale: string; onSelect: (date: string) => void; compact?: boolean; field?: boolean; label?: string; onBeforeOpen?: (scrollBy: number) => Promise<void>; onAfterClose?: () => void }) {
+export function AgendaDatePicker({ date, today, locale, onSelect, compact = false, field = false, label, onClear, onBeforeOpen, onAfterClose }: { date: string; today: string; locale: string; onSelect: (date: string) => void; compact?: boolean; field?: boolean; label?: string; onClear?: () => void; onBeforeOpen?: (scrollBy: number) => Promise<void>; onAfterClose?: () => void }) {
   const button = useRef<ViewInstance>(null);
   const [anchor, setAnchor] = useState<{ x: number; y: number; width: number; height: number } | null>(null);
   const { width, height } = useWindowDimensions();
@@ -30,10 +30,34 @@ export function AgendaDatePicker({ date, today, locale, onSelect, compact = fals
   const popupHeight = Math.max(120, Math.min(420, height - popupTop - insets.bottom - 12));
   const close = () => { setOpen(false); onAfterClose?.(); };
   const apply = (value: string) => { onSelect(value); close(); };
+  const openPicker = () => {
+    setDraft(date);
+    setMonths(false);
+    if (field) {
+      button.current?.measureInWindow(async (x, y, buttonWidth, buttonHeight) => {
+        const scrollBy = Math.max(0, 390 - (height - y - buttonHeight - insets.bottom));
+        if (scrollBy > 0 && onBeforeOpen) await onBeforeOpen(scrollBy);
+        button.current?.measureInWindow((x, y, width, height) => {
+          setAnchor({ x, y, width, height });
+          setOpen(true);
+        });
+      });
+    } else {
+      setOpen(true);
+    }
+  };
   return <>
-    <Pressable ref={button} accessibilityRole="button" accessibilityLabel={`${es ? 'Elegir fecha' : 'Choose date'}: ${fullDate.format(parseDateKey(date))}`} accessibilityState={{ expanded: open }} onPress={() => { setDraft(date); setMonths(false); if (field) button.current?.measureInWindow(async (x, y, buttonWidth, buttonHeight) => { const scrollBy = Math.max(0, 390 - (height - y - buttonHeight - insets.bottom)); if (scrollBy > 0 && onBeforeOpen) await onBeforeOpen(scrollBy); button.current?.measureInWindow((x, y, width, height) => { setAnchor({ x, y, width, height }); setOpen(true); }); }); else setOpen(true); }} style={[styles.dateButton, compact && styles.compactButton, field && styles.fieldButton]}>
-      <Text numberOfLines={compact || field ? 1 : undefined} adjustsFontSizeToFit={compact} minimumFontScale={0.8} style={[styles.dateText, compact && styles.compactText, field && styles.fieldText]}>{label ? label.charAt(0).toLocaleUpperCase(locale) + label.slice(1) : date.split('-').reverse().join('/')}</Text>{!compact ? <CalendarDays size={field ? 16 : 18} color={P.ink} /> : null}
-    </Pressable>
+    <View ref={button} collapsable={false} style={[styles.dateButton, compact && styles.compactButton, field && styles.fieldButton]}>
+      <Pressable accessibilityRole="button" accessibilityLabel={`${es ? 'Elegir fecha' : 'Choose date'}: ${fullDate.format(parseDateKey(date))}`} accessibilityState={{ expanded: open }} onPress={openPicker} style={styles.dateTrigger}>
+        <Text numberOfLines={compact || field ? 1 : undefined} adjustsFontSizeToFit={compact || field} minimumFontScale={0.75} style={[styles.dateText, compact && styles.compactText, field && styles.fieldText]}>{label ? label.charAt(0).toLocaleUpperCase(locale) + label.slice(1) : date.split('-').reverse().join('/')}</Text>
+        {!compact && !onClear ? <CalendarDays size={field ? 16 : 18} color={P.ink} /> : null}
+      </Pressable>
+      {onClear ? (
+        <Pressable accessibilityRole="button" accessibilityLabel={es ? 'Limpiar fecha' : 'Clear date'} onPress={onClear} hitSlop={8} style={styles.clearInline}>
+          <X size={15} color={P.slate} />
+        </Pressable>
+      ) : null}
+    </View>
     {open && <Modal visible transparent animationType="fade" onRequestClose={close} statusBarTranslucent>
       <View style={field ? StyleSheet.absoluteFill : [styles.backdrop, { paddingTop: insets.top + 16, paddingBottom: insets.bottom + 16 }]}>
         <Pressable accessibilityRole="button" accessibilityLabel={es ? 'Cerrar' : 'Close'} onPress={close} style={StyleSheet.absoluteFill} />
@@ -61,7 +85,10 @@ const styles = StyleSheet.create({
   fieldButton: { alignSelf: 'stretch', gap: 6, paddingHorizontal: 8, paddingVertical: 8, marginBottom: 0 },
   fieldText: { flexShrink: 1, fontSize: 13 },
   compactButton: { flex: 1, alignSelf: 'stretch', borderWidth: 0, paddingHorizontal: 0, marginBottom: 0, gap: 0 }, compactText: { fontFamily: 'Outfit_600SemiBold', fontSize: 22, lineHeight: 28, flexShrink: 1 },
-  dateButton: { minHeight: 44, flexDirection: 'row', alignItems: 'center', alignSelf: 'flex-start', gap: 24, paddingVertical: 10, paddingHorizontal: 12, marginBottom: 12, borderWidth: 1, borderColor: P.line, borderRadius: 8 }, dateText: { fontFamily: 'Outfit_400Regular', fontSize: 15, color: P.ink },
+  dateButton: { minHeight: 44, flexDirection: 'row', alignItems: 'center', alignSelf: 'flex-start', gap: 6, paddingVertical: 10, paddingHorizontal: 12, marginBottom: 12, borderWidth: 1, borderColor: P.line, borderRadius: 8 },
+  dateTrigger: { flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
+  clearInline: { paddingLeft: 4, alignItems: 'center', justifyContent: 'center' },
+  dateText: { fontFamily: 'Outfit_400Regular', fontSize: 15, color: P.ink },
   backdrop: { flex: 1, backgroundColor: P.overlay, justifyContent: 'center', alignItems: 'center', paddingHorizontal: 16 }, sheet: { width: '100%', maxWidth: 480, maxHeight: '90%', padding: 16, borderRadius: 12, backgroundColor: P.white },
   row: { flexDirection: 'row', alignItems: 'center' }, heading: { flex: 1, fontFamily: 'Outfit_600SemiBold', fontSize: 18, color: P.ink }, icon: { minWidth: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center' }, monthButton: { flex: 1, minHeight: 44, justifyContent: 'center', alignItems: 'center' }, monthText: { fontFamily: 'Outfit_500Medium', fontSize: 16, color: P.ink, textAlign: 'center' },
   grid: { flexDirection: 'row', flexWrap: 'wrap', marginVertical: 8 }, weekday: { width: '14.285714%', textAlign: 'center', paddingVertical: 8, fontFamily: 'Outfit_400Regular', color: P.slate }, cell: { width: '14.285714%', minHeight: 44, justifyContent: 'center', alignItems: 'center', borderWidth: 1, borderColor: 'transparent', borderRadius: 6 }, dayText: { fontFamily: 'Outfit_400Regular', fontSize: 14, color: P.ink }, outside: { color: P.muted }, today: { borderColor: P.accent }, selected: { backgroundColor: P.accent }, selectedText: { fontFamily: 'Outfit_500Medium', color: P.white, fontSize: 14 }, monthCell: { width: '33.333333%', minHeight: 48, justifyContent: 'center', alignItems: 'center' }, actions: { flexDirection: 'row', justifyContent: 'space-between', gap: 12, paddingTop: 12 }, action: { minHeight: 44, paddingHorizontal: 20, alignItems: 'center', justifyContent: 'center', borderRadius: 8 }, apply: { backgroundColor: P.accent },

@@ -41,6 +41,7 @@ test('poster generation bounds resolution and releases native resources after su
 
 test('concurrent location callbacks cannot overlap network writes, and a failed send unlocks the next one', async () => {
   let callback, release, writes = 0;
+  const gpsSchedule = load('gpsSchedule.ts');
   load('liveTrackingService.ts', {
     './localization': { translateCurrent: x => x },
     'react-native': { Platform: { OS: 'web' } },
@@ -52,6 +53,13 @@ test('concurrent location callbacks cannot overlap network writes, and a failed 
     './activityRecognitionService': { classifyActivity: () => 'still' },
     './locationHistorySampling': { shouldRecordLocationHistory: () => true },
     './kalmanLocationFilter': { globalKalmanFilter: { filter: (latitude, longitude, accuracy) => ({ latitude, longitude, accuracy }) } },
+    './gpsSchedule': gpsSchedule,
+    './gpsScheduleStorage': {
+      readCachedGpsSchedule: async () => gpsSchedule.DEFAULT_GPS_SCHEDULE,
+      refreshGpsScheduleFromServer: async () => gpsSchedule.DEFAULT_GPS_SCHEDULE,
+      subscribeToGpsSchedule: () => () => {},
+      writeCachedGpsSchedule: async s => s,
+    },
     '@/components/BackgroundLocationModal': {},
   });
   const event = { data: { locations: [{ coords: { latitude: 1, longitude: 2, accuracy: 5, speed: 0 } }] } };

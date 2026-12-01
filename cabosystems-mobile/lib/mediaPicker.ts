@@ -117,6 +117,74 @@ export async function captureVideoSafe(options?: {
   }
 }
 
+function toMediaAsset(asset: any): MediaAssetResult {
+  const isVideo =
+    asset.type === 'video' ||
+    /\.(mp4|mov|m4v|3gp|webm)(?:\?|$)/i.test(asset.uri) ||
+    Boolean(asset.mimeType?.startsWith('video/'));
+  const duration = isVideo ? normalizeDuration(asset.duration) : undefined;
+  const fileName =
+    asset.fileName || (isVideo ? `video_${Date.now()}.mp4` : `imagen_${Date.now()}.jpg`);
+  return {
+    uri: asset.uri,
+    type: isVideo ? 'video' : 'imagen',
+    duration,
+    width: asset.width,
+    height: asset.height,
+    fileSize: asset.fileSize,
+    fileName,
+    mimeType: asset.mimeType || (isVideo ? 'video/mp4' : 'image/jpeg'),
+  };
+}
+
+/**
+ * Selecciona una o varias fotos/videos de la galería con metadatos completos.
+ * Devuelve una lista vacía si el usuario cancela.
+ */
+export async function pickMediaManySafe(options?: {
+  mediaTypes?: 'images' | 'videos' | 'all';
+  quality?: number;
+  selectionLimit?: number;
+}): Promise<MediaAssetResult[]> {
+  const picker = getImagePicker();
+  if (!picker) {
+    Alert.alert(
+      translateCurrent("Módulo Nativo Requerido"),
+      translateCurrent("La selección multimedia requiere compilar una nueva versión de desarrollo para incluir las dependencias nativas."),
+      [{ text: translateCurrent("Entendido") }]
+    );
+    return [];
+  }
+
+  try {
+    const { status } = await picker.requestMediaLibraryPermissionsAsync();
+    if (status !== 'granted') {
+      Alert.alert(translateCurrent("Permiso requerido"), translateCurrent("Se requiere acceso a la galería para seleccionar archivos multimedia."));
+      return [];
+    }
+
+    let mediaTypesParam: any = ['images', 'videos'];
+    if (options?.mediaTypes === 'images') mediaTypesParam = ['images'];
+    else if (options?.mediaTypes === 'videos') mediaTypesParam = ['videos'];
+
+    const result = await picker.launchImageLibraryAsync({
+      mediaTypes: mediaTypesParam,
+      quality: options?.quality ?? 0.85,
+      allowsMultipleSelection: true,
+      selectionLimit: options?.selectionLimit ?? 10,
+    });
+
+    if (!result.canceled && result.assets && result.assets.length > 0) {
+      return result.assets.map(toMediaAsset);
+    }
+    return [];
+  } catch (err) {
+    console.error('Error in pickMediaManySafe:', err);
+    Alert.alert(translateCurrent("Error"), translateCurrent("No se pudo abrir la galería multimedia."));
+    return [];
+  }
+}
+
 /**
  * Selecciona una foto o video de la galería con metadatos completos
  */
@@ -151,24 +219,7 @@ export async function pickMediaSafe(options?: {
     });
 
     if (!result.canceled && result.assets && result.assets.length > 0) {
-      const asset = result.assets[0];
-      const isVideo =
-        asset.type === 'video' ||
-        /\.(mp4|mov|m4v|3gp|webm)(?:\?|$)/i.test(asset.uri) ||
-        Boolean(asset.mimeType?.startsWith('video/'));
-      const duration = isVideo ? normalizeDuration(asset.duration) : undefined;
-      const fileName =
-        asset.fileName || (isVideo ? `video_${Date.now()}.mp4` : `imagen_${Date.now()}.jpg`);
-      return {
-        uri: asset.uri,
-        type: isVideo ? 'video' : 'imagen',
-        duration,
-        width: asset.width,
-        height: asset.height,
-        fileSize: asset.fileSize,
-        fileName,
-        mimeType: asset.mimeType || (isVideo ? 'video/mp4' : 'image/jpeg'),
-      };
+      return toMediaAsset(result.assets[0]);
     }
     return null;
   } catch (err) {
@@ -303,5 +354,50 @@ export async function pickDocumentSafe(options?: {
   } catch (err) {
     console.error('Error in pickDocumentSafe:', err);
     return null;
+  }
+}
+
+export interface PickedDocument {
+  uri: string;
+  name: string;
+  mimeType?: string;
+  size?: number;
+}
+
+/**
+ * Selector de documentos múltiple (PDFs, Word, Excel, imágenes…).
+ * Devuelve una lista vacía si el usuario cancela.
+ */
+export async function pickDocumentsSafe(options?: {
+  type?: string[];
+  selectionLimit?: number;
+}): Promise<PickedDocument[]> {
+  const docPicker = getDocumentPicker();
+  if (!docPicker) {
+    Alert.alert(
+      translateCurrent("Módulo Nativo Requerido"),
+      translateCurrent("La importación de archivos requiere compilar una nueva versión de desarrollo."),
+      [{ text: translateCurrent("Entendido") }]
+    );
+    return [];
+  }
+
+  try {
+    const result = await docPicker.getDocumentAsync({
+      type: options?.type || ['*/*'],
+      multiple: true,
+      copyToCacheDirectory: true,
+    });
+
+    if (result.canceled || !result.assets || result.assets.length === 0) {
+      return [];
+    }
+
+    return result.assets
+      .slice(0, options?.selectionLimit ?? 10)
+      .map((file: any) => ({ uri: file.uri, name: file.name, mimeType: file.mimeType, size: file.size }));
+  } catch (err) {
+    console.error('Error in pickDocumentsSafe:', err);
+    return [];
   }
 }

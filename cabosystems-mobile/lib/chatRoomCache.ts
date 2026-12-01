@@ -110,8 +110,28 @@ export const getStoredChatMessage = (userId: string, id: string) => chatDatabase
 
 export function getSavedChatGroups(userId: string): ChatGroup[] {
   selectOwner(userId);
-  return [...rooms.values()].map(entry => entry.snapshot.group).sort((a, b) =>
-    (b.ultimo_mensaje?.created_at || b.created_at || '').localeCompare(a.ultimo_mensaje?.created_at || a.created_at || ''));
+  return [...rooms.values()].map(entry => entry.snapshot.group).sort((a, b) => {
+    const pinnedDiff = Number(Boolean(b.is_pinned)) - Number(Boolean(a.is_pinned));
+    if (pinnedDiff !== 0) return pinnedDiff;
+    if (a.is_pinned && b.is_pinned) {
+      const pinTimeA = Date.parse(a.pinned_at || '') || 0;
+      const pinTimeB = Date.parse(b.pinned_at || '') || 0;
+      if (pinTimeB !== pinTimeA) return pinTimeB - pinTimeA;
+    }
+    const timeA = Date.parse(a.ultimo_mensaje?.created_at || a.created_at || '') || 0;
+    const timeB = Date.parse(b.ultimo_mensaje?.created_at || b.created_at || '') || 0;
+    return timeB - timeA || a.id.localeCompare(b.id);
+  });
+}
+
+export function updateSavedChatGroupMeta(userId: string, groupId: string, patch: Partial<ChatGroup>) {
+  selectOwner(userId);
+  const entry = rooms.get(groupId);
+  if (!entry) return;
+  const updated: ChatGroup = { ...entry.snapshot.group, ...patch };
+  entry.snapshot = { ...entry.snapshot, group: updated };
+  void chatDatabase.saveRoom(userId, updated, entry.snapshot.pins, entry.snapshot.messages, entry.savedAt);
+  notify(userId, groupId);
 }
 
 export function saveChatRoom(userId: string, groupId: string, snapshot: RoomSnapshot) {

@@ -32,4 +32,22 @@ test('locationHistorySampling records first point and regulates interval by move
   assert.equal(shouldRecordLocationHistory(1000, 1000 + 119_999, 1.2), false, 'stopped at 119.9s ignored');
   assert.equal(shouldRecordLocationHistory(1000, 1000 + 120_000, 1.2), true, 'stopped at 120s allowed');
   assert.equal(shouldRecordLocationHistory(1000, 1000 + 150_000, 0), true, 'stopped after 120s allowed');
+
+  // Corner & distance capture with snapshot while driving (>= 6s cooldown)
+  const snap = { capturedAt: 1000, latitude: 23.0626, longitude: -109.7036, heading: 0 };
+  assert.equal(
+    shouldRecordLocationHistory(snap, 1000 + 4_000, 45, { latitude: 23.0645, longitude: -109.7036, heading: 90 }),
+    false,
+    'within 6s cooldown ignored even on distance/turn'
+  );
+  assert.equal(
+    shouldRecordLocationHistory(snap, 1000 + 8_000, 45, { latitude: 23.0640, longitude: -109.7036, heading: 5 }),
+    true,
+    'distance >= 120m captured after cooldown'
+  );
+  assert.equal(
+    shouldRecordLocationHistory(snap, 1000 + 8_000, 30, { latitude: 23.0630, longitude: -109.7036, heading: 40 }),
+    true,
+    'heading turn >= 25deg with >= 35m distance captured'
+  );
 });

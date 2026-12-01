@@ -1,11 +1,12 @@
 import { useTranslation } from '../../context/LanguageContext';
 import { useAdminAuth } from '../../context/AdminAuthContext';
 import { useMemo, useRef, useState } from 'react';
-import { GripVertical, Loader2, Search } from 'lucide-react';
+import { Loader2, Search } from 'lucide-react';
 import type { Tarea } from '../../types/projects';
+import type { Profile } from '../../types/fleet';
 import { TaskCard } from './TaskCard';
 import { updateTask } from '../../lib/projectsApi';
-import { buildTaskProgressScope, canProgressTask } from '../../lib/taskProgressAccess';
+import { buildTaskProgressScope, canEditTask, canProgressTask } from '../../lib/taskProgressAccess';
 import './TaskBoard.css';
 
 const columns = [
@@ -24,9 +25,13 @@ interface TaskBoardProps {
   showSearch?: boolean;
   projectLabels?: Record<string, string>;
   fullTaskProjectIds?: ReadonlySet<string>;
+  staffList?: Profile[];
+  selectable?: boolean;
+  selectedIds?: ReadonlySet<string>;
+  onToggleSelectTask?: (taskId: string) => void;
 }
 
-export function TaskBoard({ tasks, expandedTaskIds, onToggleExpand, onTaskUpdated, onEditTask, onMoveTask, showSearch = true, projectLabels, fullTaskProjectIds }: TaskBoardProps) {
+export function TaskBoard({ tasks, expandedTaskIds, onToggleExpand, onTaskUpdated, onEditTask, onMoveTask, showSearch = true, projectLabels, fullTaskProjectIds, staffList, selectable = false, selectedIds, onToggleSelectTask }: TaskBoardProps) {
   const { t } = useTranslation();
   const { user, adminProfile } = useAdminAuth();
   const progressScope = useMemo(
@@ -93,20 +98,21 @@ export function TaskBoard({ tasks, expandedTaskIds, onToggleExpand, onTaskUpdate
             <div className="task-board-column-content">
               {column.tasks.length === 0 && <p className="task-board-empty">{query.trim() ? t("Sin coincidencias") : t("No hay tareas en este estado")}</p>}
               {column.tasks.map((task) => {
-                const canProgress = canProgressTask(task, progressScope);
+                const canProgress = canProgressTask(task, progressScope) || canEditTask(task, user?.id, adminProfile);
                 return (
-                <div key={task.id} className={`task-board-item ${draggedId === task.id ? 'is-dragging' : ''}`}>
-                  <div className="task-board-drag-row">
-                    <span
-                      draggable={!saving && canProgress}
-                      onDragStart={(event) => { setDraggedId(task.id); event.dataTransfer.setData('text/plain', task.id); event.dataTransfer.effectAllowed = 'move'; }}
-                      onDragEnd={() => { setDraggedId(null); setOverStatus(null); }}
-                      title={t("Arrastrar tarea a otro estado")}
-                      aria-label={t("Arrastrar tarea a otro estado")}
-                      className="task-board-drag-handle"
-                    ><GripVertical size={16} aria-hidden="true" /></span>
-                  </div>
-                  <TaskCard task={task} variant="board" projectLabel={projectLabels?.[task.proyecto_id]} canProgress={canProgress} isExpanded={expandedTaskIds.has(task.id)} onToggleExpand={() => onToggleExpand(task.id)} onTaskUpdated={onTaskUpdated} onEditTask={onEditTask} />
+                <div
+                  key={task.id}
+                  draggable={!saving && canProgress}
+                  onDragStart={(event) => {
+                    if (!canProgress || saving) return;
+                    setDraggedId(task.id);
+                    event.dataTransfer.setData('text/plain', task.id);
+                    event.dataTransfer.effectAllowed = 'move';
+                  }}
+                  onDragEnd={() => { setDraggedId(null); setOverStatus(null); }}
+                  className={`task-board-item ${draggedId === task.id ? 'is-dragging' : ''}`}
+                >
+                  <TaskCard task={task} variant="board" projectLabel={task.proyecto_id ? projectLabels?.[task.proyecto_id] : projectLabels ? 'General' : undefined} showProject={Boolean(projectLabels)} canProgress={canProgress} isExpanded={expandedTaskIds.has(task.id)} onToggleExpandId={onToggleExpand} onTaskUpdated={onTaskUpdated} onEditTask={onEditTask} staffList={staffList} selectable={selectable} selected={Boolean(selectedIds?.has(task.id))} selectionDisabled={!canProgress} onToggleSelectId={onToggleSelectTask} />
                 </div>
                 );
               })}

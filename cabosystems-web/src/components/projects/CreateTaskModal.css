@@ -1,22 +1,316 @@
-.task-editor { max-width: 520px; border-radius: 12px; }
-.task-editor > div:first-child { padding: 14px 18px; }
-.task-editor > div:first-child > div:first-child > div:first-child { width: 34px; height: 34px; }
-.task-editor > div:first-child > button { width: 34px; height: 34px; border: 1px solid var(--color-slate-200); color: var(--color-slate-600); }
-.task-editor form > div:first-child { padding: 16px 18px; }
-.task-editor form > div:first-child > * + * { margin-top: 12px; }
-.task-editor label, .task-editor-date-label { font-size: 13px; font-weight: 500; }
-.task-editor input, .task-editor textarea { box-shadow: none; }
-.task-editor input:not([type="hidden"]), .task-editor .app-select-trigger { height: 40px; }
-.task-editor-date-label { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 6px; color: var(--color-slate-700); }
-.task-editor-date-label button { color: var(--color-slate-500); font-size: 12px; font-weight: 400; text-decoration: underline; text-underline-offset: 3px; }
-.task-editor-date-label button:hover { color: var(--color-slate-800); }
-.task-editor-schedule { padding-top: 0; }
-.task-editor textarea { min-height: 70px; resize: vertical; }
-.task-editor form > div:last-child { padding: 11px 18px; }
-.task-editor form > div:last-child button { height: 40px; }
-.task-editor button:focus-visible { outline: 2px solid var(--color-brand-500); outline-offset: 2px; }
-.task-editor .agenda-picker-panel button { font-weight: 400; }
-.task-editor .agenda-picker-panel button.is-selected { font-weight: 600; }
-@media (max-width: 480px) {
-  .task-editor > div:first-child, .task-editor form > div:first-child { padding: 16px; }
+/* Google Modal Design for Create / Edit Task (Consistent fixed size & CaboSystems brand theme) */
+.task-gcal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 10000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background-color: rgba(15, 23, 42, 0.45);
+  padding: 16px;
+  backdrop-filter: blur(2px);
+  -webkit-backdrop-filter: blur(2px);
 }
+
+.task-gcal-modal {
+  width: 512px;
+  max-width: calc(100vw - 32px);
+  height: 540px;
+  max-height: calc(100dvh - 32px);
+  display: flex;
+  flex-direction: column;
+  border-radius: 20px;
+  background: #ffffff;
+  box-shadow: 0 16px 40px -8px rgba(0, 0, 0, 0.22);
+  border: 1px solid rgba(0, 0, 0, 0.08);
+  overflow: hidden;
+  animation: taskModalFadeIn 160ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+@keyframes taskModalFadeIn {
+  from {
+    opacity: 0;
+    transform: scale(0.97) translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+
+.task-gcal-topbar {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 12px 18px 4px;
+}
+
+.task-gcal-drag-handle {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  color: var(--color-slate-400, #94a3b8);
+}
+
+.task-gcal-close-btn {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--color-slate-600, #475569);
+  cursor: pointer;
+  transition: background-color 120ms ease, color 120ms ease;
+}
+
+.task-gcal-close-btn:hover {
+  background: var(--color-slate-100, #f1f5f9);
+  color: var(--color-slate-900, #0f172a);
+}
+
+.task-gcal-form {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.task-gcal-header {
+  flex-shrink: 0;
+  padding: 2px 24px 10px;
+  display: flex;
+  flex-direction: column;
+  border-bottom: 1px solid var(--color-slate-100, #f1f5f9);
+}
+
+.task-gcal-title-input {
+  width: 100%;
+  height: 42px;
+  padding: 8px 14px;
+  border: 1px solid var(--color-slate-200, #e2e8f0);
+  border-radius: 8px;
+  font-size: 14.5px;
+  font-weight: 500;
+  color: var(--color-slate-900, #0f172a);
+  background: #ffffff;
+  transition: border-color 140ms ease, box-shadow 140ms ease;
+}
+
+.task-gcal-title-input:focus {
+  outline: none;
+  border-color: var(--color-brand-500, #f78c26);
+  box-shadow: 0 0 0 2px rgba(247, 140, 38, 0.18);
+}
+
+.task-gcal-body {
+  flex: 1 1 auto;
+  overflow-y: auto;
+  overflow-x: hidden;
+  overscroll-behavior: contain;
+  padding: 6px 24px 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  scrollbar-width: thin;
+  scrollbar-color: var(--color-slate-300, #cbd5e1) transparent;
+}
+
+.task-gcal-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 16px;
+  width: 100%;
+  min-width: 0;
+}
+
+.task-gcal-row.is-centered {
+  align-items: center;
+  min-height: 38px;
+}
+
+.task-gcal-row.is-top {
+  align-items: flex-start;
+}
+
+.task-gcal-row-icon {
+  flex-shrink: 0;
+  width: 20px;
+  height: 20px;
+  margin-top: 8px;
+  color: var(--color-slate-400, #94a3b8);
+}
+
+.task-gcal-row.is-centered .task-gcal-row-icon {
+  margin-top: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.task-gcal-row-content {
+  flex: 1 1 auto;
+  min-width: 0;
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.task-gcal-row.is-centered .task-gcal-row-content {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  width: 100%;
+}
+
+.task-gcal-input {
+  width: 100%;
+  height: 38px;
+  padding: 8px 12px;
+  border: 1px solid var(--color-slate-200, #e2e8f0);
+  border-radius: 8px;
+  font-size: 13.5px;
+  color: var(--color-slate-800, #1e293b);
+  background: #ffffff;
+  transition: border-color 140ms ease, box-shadow 140ms ease;
+}
+
+.task-gcal-input:focus {
+  outline: none;
+  border-color: var(--color-brand-500, #f78c26);
+  box-shadow: 0 0 0 2px rgba(247, 140, 38, 0.18);
+}
+
+.task-gcal-add-btn {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  height: 36px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--color-slate-600, #475569);
+  font-size: 13.5px;
+  font-weight: 400;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 120ms ease, color 120ms ease;
+}
+
+.task-gcal-add-btn:hover {
+  background: var(--color-slate-100, #f1f5f9);
+  color: var(--color-slate-900, #0f172a);
+}
+
+.task-gcal-textarea {
+  width: 100%;
+  min-height: 58px;
+  padding: 8px 12px;
+  border: 1px solid var(--color-slate-200, #e2e8f0);
+  border-radius: 8px;
+  font-size: 13.5px;
+  line-height: 20px;
+  color: var(--color-slate-800, #1e293b);
+  background: #ffffff;
+  resize: none;
+  overflow: hidden;
+  transition: border-color 140ms ease, box-shadow 140ms ease;
+}
+
+.task-gcal-textarea:focus {
+  outline: none;
+  border-color: var(--color-brand-500, #f78c26);
+  box-shadow: 0 0 0 2px rgba(247, 140, 38, 0.18);
+}
+
+/* Sin icono interno en el modal de tareas: se restaura el padding horizontal normal sin afectar EventDialog */
+.task-gcal-modal .company-attendees-input-wrap input {
+  padding-left: 12px !important;
+}
+
+.task-gcal-footer {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 12px;
+  padding: 12px 24px;
+  border-top: 1px solid var(--color-slate-100, #f1f5f9);
+  background: #ffffff;
+}
+
+.task-gcal-btn-cancel {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 38px;
+  padding: 0 16px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--color-slate-600, #475569);
+  font-size: 13.5px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background-color 120ms ease, color 120ms ease;
+}
+
+.task-gcal-btn-cancel:hover {
+  background: var(--color-slate-100, #f1f5f9);
+  color: var(--color-slate-900, #0f172a);
+}
+
+.task-gcal-btn-primary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 38px;
+  padding: 0 24px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--color-brand-500, #f78c26);
+  color: #ffffff;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+  box-shadow: 0 2px 6px rgba(247, 140, 38, 0.28);
+  transition: background-color 120ms ease, transform 100ms ease, box-shadow 120ms ease;
+}
+
+.task-gcal-btn-primary:hover:not(:disabled) {
+  background: var(--color-brand-600, #ea580c);
+  box-shadow: 0 3px 8px rgba(247, 140, 38, 0.36);
+}
+
+.task-gcal-btn-primary:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+/* Asignar o invitar (Agenda style) */
+.company-attendees-field { display: flex; flex-direction: column; gap: 6px; position: relative; z-index: 30; width: 100%; }
+.company-attendees-input-wrap { position: relative; display: flex; align-items: center; width: 100%; }
+.company-attendees-icon { position: absolute; left: 12px; color: var(--color-slate-400, #94a3b8); pointer-events: none; z-index: 1; }
+.company-attendees-dropdown { position: absolute; top: calc(100% + 4px); left: 0; right: 0; max-height: 200px; overflow-y: auto; background: #ffffff; border: 1px solid var(--color-slate-200, #e2e8f0); border-radius: 8px; box-shadow: 0 8px 24px rgba(0,0,0,0.16); z-index: 999; padding: 4px; display: flex; flex-direction: column; gap: 2px; }
+.company-attendee-option { display: flex; align-items: center; gap: 10px; padding: 6px 10px; border-radius: 6px; border: none; background: transparent; width: 100%; text-align: left; cursor: pointer; transition: background 0.12s ease; }
+.company-attendee-option:hover, .company-attendee-option:focus { background: var(--color-slate-100, #f1f5f9); outline: none; }
+.company-attendee-option.is-selected { background: #fff7ed; }
+.company-attendee-avatar { width: 26px; height: 26px; border-radius: 50%; object-fit: cover; flex-shrink: 0; background: var(--color-brand-100, #ffedd5); color: var(--color-brand-700, #c2410c); display: flex; align-items: center; justify-content: center; font-size: 11px; font-weight: 600; }
+.company-attendee-info { display: flex; flex-direction: column; min-width: 0; flex: 1; }
+.company-attendee-name { font-size: 12.5px; font-weight: 600; color: var(--color-slate-900, #0f172a); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.company-attendee-email { font-size: 11px; color: var(--color-slate-500, #64748b); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.company-attendees-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 4px; margin-bottom: 2px; width: 100%; }
+.company-attendee-chip { display: inline-flex; align-items: center; gap: 6px; height: auto; min-height: 28px; background: #f8fafc; border: 1px solid var(--color-slate-200, #e2e8f0); border-radius: 9999px; padding: 2px 8px 2px 3px; font-size: 12px; font-weight: 500; color: var(--color-slate-800, #1e293b); max-width: 100%; box-sizing: border-box; transition: all 0.15s ease; }
+.company-attendee-chip:hover { background: #f1f5f9; border-color: #cbd5e1; }
+.company-attendee-chip-avatar { width: 22px; height: 22px; min-width: 22px; min-height: 22px; max-width: 22px; max-height: 22px; border-radius: 50%; object-fit: cover; flex-shrink: 0; display: inline-flex; align-items: center; justify-content: center; background: var(--color-brand-100, #ffedd5); color: var(--color-brand-700, #c2410c); font-size: 10px; font-weight: 600; line-height: 1; overflow: hidden; }
+.company-attendee-chip-name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 180px; font-size: 12px; }
+.company-attendee-chip-remove { background: none; border: none; padding: 0; margin: 0 0 0 2px; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; color: var(--color-slate-400, #94a3b8); border-radius: 50%; width: 16px; height: 16px; transition: color 0.15s, background-color 0.15s; }
+.company-attendee-chip-remove:hover { color: #dc2626; background: rgba(220, 38, 38, 0.12); }

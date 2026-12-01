@@ -84,12 +84,12 @@
 }
 
 .admin-modal-close {
-  background: #f8fafc;
-  border: 1px solid #e2e8f0;
+  background: transparent;
+  border: none;
   color: #64748b;
-  width: 36px;
-  height: 36px;
-  border-radius: 12px;
+  width: 32px;
+  height: 32px;
+  border-radius: 9999px;
   cursor: pointer;
   display: flex;
   align-items: center;
@@ -98,17 +98,15 @@
 }
 
 .admin-modal-close:hover {
-  background: #fff7ed;
-  border-color: #fdba74;
-  color: #f78c26;
-  transform: scale(1.05);
+  background: #f1f5f9;
+  color: #0f172a;
 }
 
-/* Tabs Bar */
+/* Tabs Bar (Segmented Orange Standard) */
 .admin-modal-tabs-bar {
-  padding: 14px 24px;
-  background: #f8fafc;
-  border-bottom: 1px solid #e2e8f0;
+  padding: 12px 24px;
+  background: #ffffff;
+  border-bottom: var(--csy-modal-divider, 1px solid #f1f5f9);
   display: flex;
   align-items: center;
 }
@@ -116,37 +114,40 @@
 .admin-modal-tabs {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
-  padding: 4px;
-  background: #e2e8f0;
-  border-radius: 14px;
+  gap: 3px;
+  padding: 3px;
+  background: #f1f5f9;
+  border: 1px solid #e2e8f0;
+  border-radius: 9px;
 }
 
 .admin-tab {
-  display: flex;
+  display: inline-flex;
   align-items: center;
-  gap: 8px;
-  padding: 7px 16px;
-  border-radius: 10px;
+  gap: 6px;
+  height: 30px;
+  padding: 0 14px;
+  border-radius: 7px;
   background: transparent;
   border: none;
-  color: #64748b;
-  font-size: 12.5px;
-  font-weight: 600;
+  color: #475569;
+  font-size: 13px;
+  font-weight: 500;
   cursor: pointer;
   font-family: 'Outfit', sans-serif;
-  transition: all 0.15s ease-in-out;
+  transition: background-color 140ms ease, color 140ms ease;
 }
 
 .admin-tab:hover {
-  color: #343e48;
+  background: #e2e8f0;
+  color: #0f172a;
 }
 
 .admin-tab.active {
-  background: #ffffff;
-  color: #f78c26;
-  font-weight: 700;
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08);
+  background: var(--color-brand-500, #f78c26);
+  color: #ffffff;
+  font-weight: 600;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.12);
 }
 
 /* Modal Body */
@@ -426,10 +427,11 @@
   border: 1px solid #a7f3d0;
 }
 
-.status-tag.inactive {
-  background: #f1f5f9;
-  color: #64748b;
-  border: 1px solid #cbd5e1;
+.status-tag.inactive,
+.status-tag.suspended {
+  background: #fef2f2;
+  color: #dc2626;
+  border: 1px solid #fecaca;
 }
 
 .status-tag.pending {
@@ -493,6 +495,18 @@
 
 .action-btn.reactivate:hover {
   background: #d1fae5;
+}
+
+.action-btn.suspend {
+  background: #fff7ed;
+  border-color: #fed7aa;
+  color: #c2410c;
+}
+
+.action-btn.suspend:hover {
+  background: #ffedd5;
+  border-color: #fb923c;
+  color: #9a3412;
 }
 
 .action-btn.expel,
@@ -1143,6 +1157,15 @@
   background: #b91c1c;
 }
 
+.confirm-btn-action.warning {
+  background: #ea580c;
+  box-shadow: 0 1px 3px rgba(234, 88, 12, 0.3);
+}
+
+.confirm-btn-action.warning:hover {
+  background: #c2410c;
+}
+
 /* Match the project and chat forms to the shared TailAdmin dialog language. */
 .admin-modal-card { box-shadow: 0 8px 24px rgba(16, 24, 40, .12); animation: adminFadeIn .15s ease; }
 .admin-modal-body { min-height: 0; overscroll-behavior: contain; }
@@ -1165,9 +1188,20 @@
 .user-cell-info { min-width: 0; }
 .admin-edit-submodal { z-index: 1; }
 
-/* Minimal TailAdmin dialogs: neutrals for secondary controls and metadata. */
-.admin-modal-backdrop { background: rgba(16,24,40,.4); backdrop-filter: none; -webkit-backdrop-filter: none; }
-.minimal-modal { border: 1px solid #e2e8f0; border-radius: 16px; background: #fff; box-shadow: 0 8px 24px rgba(16,24,40,.1); }
+/* Unified Google / CaboSystems modal surface tokens */
+.admin-modal-backdrop {
+  z-index: var(--csy-modal-z, 10000);
+  background: var(--csy-modal-backdrop, rgba(15, 23, 42, 0.45));
+  backdrop-filter: var(--csy-modal-blur, blur(2px));
+  -webkit-backdrop-filter: var(--csy-modal-blur, blur(2px));
+}
+.admin-modal-card,
+.minimal-modal {
+  border: var(--csy-modal-border, 1px solid rgba(0, 0, 0, 0.08));
+  border-radius: var(--csy-modal-radius, 20px);
+  background: #ffffff;
+  box-shadow: var(--csy-modal-shadow, 0 16px 40px -8px rgba(0, 0, 0, 0.22));
+}
 .minimal-modal :where(input:not([type="checkbox"]):not([type="file"]), textarea, select) { border-radius: 8px; background-color: #fff; box-shadow: none; }
 .minimal-modal :where(button) { box-shadow: none; }
 .minimal-modal :where(label) { font-weight: 500; }
@@ -1182,6 +1216,27 @@
 .minimal-modal .action-btn.delete { background: #fff; color: #64748b; border-color: #e2e8f0; }
 .minimal-modal .action-btn.delete:hover { background: #fff; color: #b91c1c; border-color: #fecaca; }
 .minimal-modal .user-name, .minimal-modal .invite-email-cell strong { font-weight: 500; }
-.minimal-modal .admin-modal-close { background: #fff; border-color: #e2e8f0; border-radius: 8px; }
-.minimal-modal .admin-modal-close:hover { background: #f8fafc; }
-.minimal-modal .admin-edit-submodal-card, .minimal-modal .admin-confirm-card { border-radius: 16px; box-shadow: 0 8px 24px rgba(16,24,40,.1); }
+.admin-modal-header { padding: 18px 24px 14px; border-bottom: var(--csy-modal-divider, 1px solid #f1f5f9); }
+.admin-modal-close,
+.minimal-modal .admin-modal-close {
+  width: 32px;
+  height: 32px;
+  border: 0;
+  border-radius: 9999px;
+  background: transparent;
+  color: #475569;
+  transition: background-color 120ms ease, color 120ms ease;
+}
+.admin-modal-close:hover,
+.minimal-modal .admin-modal-close:hover {
+  background: #f1f5f9;
+  color: #0f172a;
+}
+.admin-edit-submodal-card,
+.admin-confirm-card,
+.minimal-modal .admin-edit-submodal-card,
+.minimal-modal .admin-confirm-card {
+  border-radius: var(--csy-modal-radius, 20px);
+  border: var(--csy-modal-border, 1px solid rgba(0, 0, 0, 0.08));
+  box-shadow: var(--csy-modal-shadow, 0 16px 40px -8px rgba(0, 0, 0, 0.22));
+}

@@ -64,6 +64,8 @@ export interface UpdateWarrantyCaseInput {
   area: WarrantyArea;
   warranty_until?: string | null;
   last_note: string;
+  responsible_id?: string;
+  isReassignment?: boolean;
 }
 
 const client = supabase as any;
@@ -100,6 +102,12 @@ export async function getWarrantyProjects(): Promise<WarrantyProject[]> {
   return data || [];
 }
 
+export async function getWarrantyStaff(): Promise<WarrantyPerson[]> {
+  const { data, error } = await client.from('profiles').select('id,nombre,rol').eq('activo', true).order('nombre');
+  if (error) throw error;
+  return data || [];
+}
+
 export async function createWarrantyCase(input: CreateWarrantyCaseInput): Promise<WarrantyCase> {
   const payload = {
     ...input,
@@ -114,23 +122,34 @@ export async function createWarrantyCase(input: CreateWarrantyCaseInput): Promis
   };
   const { data, error } = await client.from('warranty_cases').insert(payload).select('id').single();
   if (error) throw error;
+  void supabase.functions.invoke('operations-push-notifications', {
+    body: { kind: 'warranty_update', entityId: data.id, action: 'assigned' },
+  }).then(({ error: notificationError }) => {
+    if (notificationError) console.warn('Warranty notification failed:', notificationError);
+  }).catch((notificationError) => console.warn('Warranty notification failed:', notificationError));
   const { data: freshCase, error: fetchError } = await client.from('warranty_cases').select(caseSelection).eq('id', data.id).single();
   if (fetchError) throw fetchError;
   return normalizeCase(freshCase);
 }
 
 export async function updateWarrantyCase(id: string, input: UpdateWarrantyCaseInput): Promise<WarrantyCase> {
-  const { data: updatedRow, error } = await client.from('warranty_cases').update({
-    ...input,
+  const updatePayload: Record<string, any> = {
+    status: input.status,
+    area: input.area,
     last_note: input.last_note.trim(),
     warranty_until: input.warranty_until || null,
-  }).eq('id', id).select('id').maybeSingle();
+  };
+  if (input.responsible_id) {
+    updatePayload.responsible_id = input.responsible_id;
+  }
+  const { data: updatedRow, error } = await client.from('warranty_cases').update(updatePayload).eq('id', id).select('id').maybeSingle();
   if (error) throw error;
   if (!updatedRow?.id) {
     throw new Error('No se pudo actualizar la garantía (sin permisos o caso no encontrado).');
   }
+  const action = input.isReassignment ? 'assigned' : undefined;
   void supabase.functions.invoke('operations-push-notifications', {
-    body: { kind: 'warranty_update', entityId: id },
+    body: { kind: 'warranty_update', entityId: id, ...(action ? { action } : {}) },
   }).then(({ error: notificationError }) => {
     if (notificationError) console.warn('Warranty notification failed:', notificationError);
   }).catch((notificationError) => console.warn('Warranty notification failed:', notificationError));

@@ -37,6 +37,10 @@ import {
   Mic,
   Download,
   Home,
+  Pin,
+  PinOff,
+  Archive,
+  ArchiveRestore,
 } from 'lucide-react-native';
 import { Colors, Spacing, BorderRadius, Shadow } from '@/constants/Theme';
 import { useAuth } from '@/lib/auth';
@@ -50,7 +54,11 @@ import {
   removeChatGroupMember,
   deleteChatGroup,
   getAllProfilesForInvite,
+  pinChatGroup,
+  unpinChatGroup,
+  setChatGroupArchived,
 } from '@/lib/chatApi';
+import { updateSavedChatGroupMeta } from '@/lib/chatRoomCache';
 import type { ChatGroup, ChatMember, ChatMessage, Profile, Project } from '@/types/database';
 import { getMyProjects } from '@/lib/api';
 import { getDocumentInfo } from '@/lib/chatDocumentTypes';
@@ -132,6 +140,52 @@ export default function GroupInfoScreen() {
     group?.mi_rol === 'admin' ||
     profile?.rol === 'admin' ||
     profile?.rol === 'supervisor_instalacion';
+  const isSystemAdmin = profile?.rol === 'admin';
+
+  const handleTogglePin = async () => {
+    if (!id || !profile?.id || !group) return;
+    const nextPinned = !group.is_pinned;
+    const pinnedAt = nextPinned ? new Date().toISOString() : null;
+    setGroup((prev) => (prev ? { ...prev, is_pinned: nextPinned, pinned_at: pinnedAt } : prev));
+    updateSavedChatGroupMeta(profile.id, id, { is_pinned: nextPinned, pinned_at: pinnedAt });
+    try {
+      if (nextPinned) await pinChatGroup(id, profile.id);
+      else await unpinChatGroup(id, profile.id);
+    } catch {
+      setGroup((prev) => (prev ? { ...prev, is_pinned: !nextPinned, pinned_at: group.pinned_at ?? null } : prev));
+      updateSavedChatGroupMeta(profile.id, id, { is_pinned: !nextPinned, pinned_at: group.pinned_at ?? null });
+      Alert.alert(tr("Error"), tr("No se pudo actualizar el estado del chat."));
+    }
+  };
+
+  const handleToggleArchive = async () => {
+    if (!id || !profile?.id || !group || !isSystemAdmin) return;
+    const nextArchived = !group.archivado;
+    const archivadoAt = nextArchived ? new Date().toISOString() : null;
+    try {
+      await setChatGroupArchived(id, nextArchived, profile.id);
+      setGroup((prev) =>
+        prev
+          ? {
+              ...prev,
+              archivado: nextArchived,
+              archivado_at: archivadoAt,
+              archivado_por: nextArchived ? profile.id : null,
+            }
+          : prev
+      );
+      updateSavedChatGroupMeta(profile.id, id, {
+        archivado: nextArchived,
+        archivado_at: archivadoAt,
+        archivado_por: nextArchived ? profile.id : null,
+      });
+      if (nextArchived) {
+        router.replace('/(tabs)/chat');
+      }
+    } catch {
+      Alert.alert(tr("Error"), tr("No se pudo actualizar el estado del chat."));
+    }
+  };
 
   // Cambiar foto del grupo
   const handleChangePhoto = async () => {
@@ -748,6 +802,54 @@ export default function GroupInfoScreen() {
                 );
               })}
             </View>
+            </View>
+          ) : null}
+
+          {/* Anclar (todos los usuarios) y Archivar (solo administradores) */}
+          {activeSection === 'members' && group ? (
+            <View style={styles.chatQuickActions}>
+              {!group.archivado ? (
+                <Pressable
+                  accessibilityRole="button"
+                  style={({ pressed }) => [
+                    styles.quickActionBtn,
+                    group.is_pinned && styles.quickActionBtnPinned,
+                    pressed && { opacity: 0.8 },
+                  ]}
+                  onPress={() => void handleTogglePin()}
+                >
+                  {group.is_pinned ? (
+                    <PinOff size={17} color="#C2410C" />
+                  ) : (
+                    <Pin size={17} color="#343E48" />
+                  )}
+                  <Text
+                    style={[
+                      styles.quickActionText,
+                      group.is_pinned && styles.quickActionTextPinned,
+                    ]}
+                  >
+                    {group.is_pinned ? tr("Desanclar chat") : tr("Anclar chat")}
+                  </Text>
+                </Pressable>
+              ) : null}
+
+              {isSystemAdmin ? (
+                <Pressable
+                  accessibilityRole="button"
+                  style={({ pressed }) => [styles.quickActionBtn, pressed && { opacity: 0.8 }]}
+                  onPress={() => void handleToggleArchive()}
+                >
+                  {group.archivado ? (
+                    <ArchiveRestore size={17} color="#343E48" />
+                  ) : (
+                    <Archive size={17} color="#343E48" />
+                  )}
+                  <Text style={styles.quickActionText}>
+                    {group.archivado ? tr("Desarchivar chat") : tr("Archivar chat")}
+                  </Text>
+                </Pressable>
+              ) : null}
             </View>
           ) : null}
 
@@ -1492,6 +1594,33 @@ const styles = StyleSheet.create({
   },
   dangerZone: {
     marginTop: 8,
+  },
+  chatQuickActions: {
+    marginTop: 12,
+    gap: 8,
+  },
+  quickActionBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    backgroundColor: '#FFFFFF',
+    paddingVertical: 13,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+  },
+  quickActionBtnPinned: {
+    backgroundColor: '#FFF7ED',
+    borderColor: '#FED7AA',
+  },
+  quickActionText: {
+    fontFamily: 'Outfit_600SemiBold',
+    fontSize: 13.5,
+    color: '#343E48',
+  },
+  quickActionTextPinned: {
+    color: '#C2410C',
   },
   deleteGroupBtn: {
     flexDirection: 'row',

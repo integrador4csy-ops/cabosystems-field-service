@@ -192,7 +192,7 @@ test('management route uses the shared listbox with Purchasing and Operations', 
   assert.match(view, /<AppSelect/);
   assert.doesNotMatch(view, /Own account \/ supplier/);
   assert.doesNotMatch(view, /Cuenta propia \/ proveedor/);
-  assert.match(notifications, /'Compras' : 'Operaciones'/);
+  assert.doesNotMatch(notifications, /Gestionada por/);
 });
 
 test('responsible user receives a guarded warranty delete action', () => {
@@ -210,11 +210,97 @@ test('warranty start date keeps single-line layout with a Today quick-pick and v
   const picker = readFileSync(new URL('../src/components/warranties/WarrantyDatePicker.tsx', import.meta.url), 'utf8');
   assert.match(picker, /min-w-0 flex-1 truncate whitespace-nowrap/);
   assert.match(picker, /flex shrink-0 items-center/);
-  assert.match(picker, /aria-pressed=\{isTodaySelected\}/);
+  assert.match(picker, /onClick=\{chooseToday\}[\s\S]*?isEn \? 'Today' : 'Hoy'/);
   assert.match(view, /<div className="shrink-0 rounded-xl border border-slate-200 bg-white px-4 py-3"><p className="text-\[11px\] font-semibold text-slate-400">\{copy\.issue\}<\/p><p className="mt-1 whitespace-pre-wrap text-sm leading-6 text-slate-800">\{selected\.issue\}<\/p><\/div>/);
   assert.match(view, /villaArea: 'Área'/);
   assert.match(view, /villaArea: 'Area'/);
   assert.doesNotMatch(view, /item\.project && warrantyLocation\(item\)/);
   assert.match(view, /const cardLocation = item\.project \? warrantyLocation\(item\) : '';/);
   assert.match(view, /<p className="mt-0\.5 truncate text-xs leading-tight text-slate-500">\{item\.project \? `\$\{item\.project\.desarrollo\} - \$\{item\.project\.villa\}` : item\.location\}<\/p>/);
+});
+
+test('administrators can reassign warranty cases and dispatch assignment notifications', async () => {
+  const view = readFileSync(new URL('../src/components/warranties/WarrantyManagementView.tsx', import.meta.url), 'utf8');
+  const api = readFileSync(new URL('../src/lib/warrantyApi.ts', import.meta.url), 'utf8');
+  const functionSource = readFileSync(new URL('../../supabase/functions/operations-push-notifications/index.ts', import.meta.url), 'utf8');
+  const migration = readFileSync(new URL('../../supabase/migrations/20261118140000_warranty_admin_reassign.sql', import.meta.url), 'utf8');
+
+  assert.match(view, /canReassign/);
+  assert.match(view, /updateWarrantyCase\(selected\.id,\s*\{[\s\S]*responsible_id:/);
+  assert.match(api, /getWarrantyStaff/);
+  assert.match(api, /action: 'assigned'/);
+  assert.match(functionSource, /Nueva garantía asignada/);
+  assert.match(functionSource, /warranty-assigned:/);
+  assert.match(migration, /Solo un administrador puede reasignar el caso de garantía/);
+
+  const db = new PGlite();
+  const adminUser = 'b1000000-0000-0000-0000-000000000001';
+  const technicianUser = 'b1000000-0000-0000-0000-000000000002';
+  const newAssignee = 'b1000000-0000-0000-0000-000000000003';
+  const warrantyId = 'b1000000-0000-0000-0000-000000000004';
+
+  await db.exec(`
+    create role anon;
+    create role authenticated;
+    create schema private;
+    create table public.profiles (
+      id text primary key,
+      rol text not null,
+      activo boolean not null default true
+    );
+    insert into public.profiles (id, rol, activo) values
+      ('${adminUser}', 'admin', true),
+      ('${technicianUser}', 'tecnico', true),
+      ('${newAssignee}', 'tecnico', true);
+
+    create or replace function private.warranty_manager()
+    returns boolean language sql stable as $$
+      select exists (
+        select 1 from public.profiles p
+        where p.id = current_setting('request.jwt.claim.sub', true)
+          and p.activo = true
+          and p.rol in ('admin', 'supervisor_instalacion', 'aux_operaciones')
+      );
+    $$;
+
+    create table public.warranty_cases (
+      id text primary key,
+      case_number int,
+      equipment text,
+      responsible_id text not null,
+      status text not null default 'registered',
+      area text not null default 'operations',
+      last_note text not null default '',
+      created_at timestamptz not null default now(),
+      updated_at timestamptz not null default now(),
+      closed_at timestamptz
+    );
+
+    insert into public.warranty_cases (id, case_number, equipment, responsible_id) values
+      ('${warrantyId}', 1, 'Equipo A', '${technicianUser}');
+  `);
+
+  await db.exec(migration);
+
+  await db.exec(`
+    create trigger warranty_case_prepare
+    before update on public.warranty_cases
+    for each row execute function private.prepare_warranty_case();
+  `);
+
+  // Non-admin technician tries to reassign -> must fail
+  await db.exec(`set "request.jwt.claim.sub"='${technicianUser}'`);
+  await assert.rejects(
+    db.query(`update public.warranty_cases set responsible_id='${newAssignee}' where id='${warrantyId}'`),
+    /Solo un administrador puede reasignar/
+  );
+
+  // Admin reassigns -> must succeed
+  await db.exec(`set "request.jwt.claim.sub"='${adminUser}'`);
+  const reassignResult = await db.query(
+    `update public.warranty_cases set responsible_id='${newAssignee}' where id='${warrantyId}' returning responsible_id`
+  );
+  assert.equal(reassignResult.rows[0]?.responsible_id, newAssignee);
+
+  await db.close();
 });

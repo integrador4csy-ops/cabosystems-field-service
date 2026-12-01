@@ -6,19 +6,23 @@ import { supabase } from './supabase';
  */
 export async function uploadAvatarImage(uri: string, userId: string): Promise<string | null> {
   try {
-    const ext = uri.split('.').pop()?.toLowerCase() || 'jpg';
-    const fileName = `${userId}_${Date.now()}.${ext}`;
+    const { optimizeEvidencePhoto } = await import('./evidencePhoto');
+    const optimizedUri = await optimizeEvidencePhoto(uri);
+    const fileName = `${userId}_${Date.now()}.jpg`;
     const filePath = `profiles/${fileName}`;
 
-    // Obtener los datos binarios del archivo local
-    const response = await fetch(uri);
-    const blob = await response.blob();
-    const arrayBuffer = await new Response(blob).arrayBuffer();
+    const arrayBuffer = /^(file|content):/.test(optimizedUri)
+      ? await new (await import('expo-file-system')).File(optimizedUri).arrayBuffer()
+      : await (await fetch(optimizedUri)).arrayBuffer();
+    if (!arrayBuffer || arrayBuffer.byteLength < 100) {
+      console.error('Avatar upload produced empty/invalid buffer:', arrayBuffer?.byteLength);
+      return null;
+    }
 
     const { error: uploadError } = await supabase.storage
       .from('avatars')
       .upload(filePath, arrayBuffer, {
-        contentType: ext === 'png' ? 'image/png' : 'image/jpeg',
+        contentType: 'image/jpeg',
         upsert: true,
       });
 
