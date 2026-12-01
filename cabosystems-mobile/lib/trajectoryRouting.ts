@@ -384,25 +384,46 @@ export function alignTimestampsToSnappedPath(
   if (snapped.length === 1) {
     return [{ lat: snapped[0].lat, lng: snapped[0].lng, time: original[0].time }];
   }
-  const startTime = original[0].time;
-  const endTime = original[original.length - 1].time;
-  const span = Math.max(0, endTime - startTime);
 
-  const cumDist: number[] = [0];
-  let totalDist = 0;
-  for (let i = 1; i < snapped.length; i += 1) {
-    totalDist += haversineDistanceMeters(snapped[i - 1], snapped[i]);
-    cumDist.push(totalDist);
+  // Match each snapped road point chronologically to its nearest original GPS point
+  // so arrival/departure times match the real timeline.
+  const aligned: TimedLatLngPoint[] = [];
+  let cursor = 0;
+
+  for (let i = 0; i < snapped.length; i += 1) {
+    const pt = snapped[i];
+    if (i === 0) {
+      aligned.push({ lat: pt.lat, lng: pt.lng, time: original[0].time });
+      continue;
+    }
+
+    let bestIdx = cursor;
+    let bestDist = haversineDistanceMeters(pt, original[cursor]);
+    const maxLookahead = Math.min(original.length - 1, cursor + Math.max(12, Math.ceil(original.length * 0.35)));
+    for (let j = cursor + 1; j <= maxLookahead; j += 1) {
+      const d = haversineDistanceMeters(pt, original[j]);
+      if (d <= bestDist) {
+        bestDist = d;
+        bestIdx = j;
+      }
+    }
+    cursor = bestIdx;
+    const prevTime = aligned[aligned.length - 1].time;
+    const matchedTime = Math.max(prevTime, original[bestIdx].time);
+    aligned.push({ lat: pt.lat, lng: pt.lng, time: matchedTime });
   }
 
-  return snapped.map((pt, index) => {
-    const frac = totalDist > 1 ? cumDist[index] / totalDist : index / Math.max(1, snapped.length - 1);
-    return {
-      lat: pt.lat,
-      lng: pt.lng,
-      time: Math.round(startTime + span * frac),
-    };
-  });
+  const lastOrig = original[original.length - 1];
+  const lastAligned = aligned[aligned.length - 1];
+  if (lastOrig.time > lastAligned.time) {
+    aligned.push({
+      lat: lastAligned.lat,
+      lng: lastAligned.lng,
+      time: lastOrig.time,
+    });
+  }
+
+  return aligned;
 }
 
 export async function predictRouteToDestination(
