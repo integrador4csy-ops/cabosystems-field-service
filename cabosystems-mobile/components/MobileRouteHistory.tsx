@@ -83,6 +83,7 @@ export function MobileRouteHistory({ searchQuery, overlayTop }: Props) {
   const [loading, setLoading] = useState(true);
   const [playing, setPlaying] = useState(false);
   const [progress, setProgress] = useState(0);
+  const [playbackSpeed, setPlaybackSpeed] = useState<0.5 | 1 | 2 | 4>(1);
 
   const points = useMemo(
     () => (useRoadSnap && snappedPoints && snappedPoints.length >= 2 ? snappedPoints : rawPoints),
@@ -143,7 +144,8 @@ export function MobileRouteHistory({ searchQuery, overlayTop }: Props) {
   useEffect(() => {
     if (!playing || points.length < 2) return;
     const maxProgress = points.length - 1;
-    const totalDurationMs = Math.min(26_000, Math.max(7_000, rawPoints.length * 420));
+    const baseDurationMs = Math.min(26_000, Math.max(7_000, rawPoints.length * 420));
+    const totalDurationMs = baseDurationMs / playbackSpeed;
     const stepMs = 60;
     const delta = (maxProgress / totalDurationMs) * stepMs;
     const timer = setInterval(() => {
@@ -157,7 +159,7 @@ export function MobileRouteHistory({ searchQuery, overlayTop }: Props) {
       });
     }, stepMs);
     return () => clearInterval(timer);
-  }, [playing, points.length, rawPoints.length]);
+  }, [playbackSpeed, playing, points.length, rawPoints.length]);
   useEffect(() => {
     if (!mapReady || !points.length) return;
     const unique = points.filter((point, index) => index === 0 || point.latitude !== points[index - 1].latitude || point.longitude !== points[index - 1].longitude);
@@ -204,8 +206,8 @@ export function MobileRouteHistory({ searchQuery, overlayTop }: Props) {
       toolbarEnabled={false}
       onMapReady={() => setMapReady(true)}
     >
-      {points.length > 1 ? <Polyline coordinates={points} strokeColor="#94A3B8" strokeWidth={3.5} /> : null}
-      {progress > 0 && progressTrail.length > 1 ? <Polyline coordinates={progressTrail} strokeColor={Colors.primary} strokeWidth={5} /> : null}
+      {points.length > 1 ? <Polyline coordinates={points} strokeColor="rgba(148, 163, 184, 0.55)" strokeWidth={3} /> : null}
+      {progress > 0 && progressTrail.length > 1 ? <Polyline coordinates={progressTrail} strokeColor="rgba(247, 140, 38, 0.85)" strokeWidth={3.5} /> : null}
       {currentLatLng ? <Marker coordinate={currentLatLng} anchor={{ x: 0.5, y: 0.5 }}>
         <View style={styles.personMarker}><UserRound size={19} color="#FFFFFF" strokeWidth={2.2} /></View>
       </Marker> : null}
@@ -321,6 +323,17 @@ export function MobileRouteHistory({ searchQuery, overlayTop }: Props) {
       <Text style={styles.time} numberOfLines={1}>{formatTime(playbackState.point.time, en)}</Text>
       <View style={styles.track}><View style={[styles.progress, { width: `${points.length < 2 ? 100 : (Math.min(progress, points.length - 1) / (points.length - 1)) * 100}%` }]} /></View>
       <Text style={styles.time} numberOfLines={1}>{formatTime(points[points.length - 1].time, en)}</Text>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={en ? 'Playback speed' : 'Velocidad de reproducción'}
+        onPress={() => {
+          const speeds: Array<0.5 | 1 | 2 | 4> = [0.5, 1, 2, 4];
+          setPlaybackSpeed((prev) => speeds[(speeds.indexOf(prev) + 1) % speeds.length]);
+        }}
+        style={styles.speedChip}
+      >
+        <Text style={styles.speedChipText}>{playbackSpeed}x</Text>
+      </Pressable>
       {snappedPoints && snappedPoints.length >= 2 ? (
         <Pressable
           accessibilityRole="button"
@@ -381,4 +394,6 @@ const styles = StyleSheet.create({
   progress: { height: '100%', borderRadius: 2, backgroundColor: Colors.primary },
   snapChip: { width: 32, height: 32, borderRadius: 9, borderWidth: 1, borderColor: '#E2E8F0', backgroundColor: '#F8FAFC', alignItems: 'center', justifyContent: 'center' },
   snapChipActive: { borderColor: '#FED7AA', backgroundColor: '#FFF7ED' },
+  speedChip: { minWidth: 36, height: 30, paddingHorizontal: 6, borderRadius: 8, borderWidth: 1, borderColor: '#E2E8F0', backgroundColor: '#F8FAFC', alignItems: 'center', justifyContent: 'center' },
+  speedChipText: { fontFamily: 'Outfit_700Bold', fontSize: 11, color: '#334155' },
 });

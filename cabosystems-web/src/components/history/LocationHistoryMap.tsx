@@ -98,6 +98,9 @@ export const LocationHistoryMap: React.FC<LocationHistoryMapProps> = ({
   const [mapReady, setMapReady] = useState(false);
   const [mapError, setMapError] = useState('');
   const [playbackProgress, setPlaybackProgress] = useState(0);
+  const [playbackSpeed, setPlaybackSpeed] = useState<0.5 | 1 | 2 | 4>(1);
+  const playbackProgressRef = useRef(0);
+  playbackProgressRef.current = playbackProgress;
   const [isPlaying, setIsPlaying] = useState(false);
   const [snappedTimeline, setSnappedTimeline] = useState<TimedHistoryPoint[] | null>(null);
   const [useRoadSnap, setUseRoadSnap] = useState(true);
@@ -135,9 +138,10 @@ export const LocationHistoryMap: React.FC<LocationHistoryMapProps> = ({
   useEffect(() => {
     if (!isPlaying || activeTimelinePath.length < 2) return;
     const maxProgress = activeTimelinePath.length - 1;
-    const totalDurationMs = Math.min(28_000, Math.max(7_000, timelinePath.length * 420));
+    const baseDurationMs = Math.min(28_000, Math.max(7_000, timelinePath.length * 420));
+    const totalDurationMs = baseDurationMs / playbackSpeed;
     const startedAt = performance.now();
-    const startProgress = playbackProgress >= maxProgress ? 0 : playbackProgress;
+    const startProgress = playbackProgressRef.current >= maxProgress ? 0 : playbackProgressRef.current;
     let rafId = 0;
 
     const tick = (now: number) => {
@@ -154,7 +158,7 @@ export const LocationHistoryMap: React.FC<LocationHistoryMapProps> = ({
 
     rafId = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(rafId);
-  }, [activeTimelinePath.length, isPlaying, timelinePath.length]);
+  }, [activeTimelinePath.length, isPlaying, playbackSpeed, timelinePath.length]);
 
   useEffect(() => {
     let active = true;
@@ -218,8 +222,8 @@ export const LocationHistoryMap: React.FC<LocationHistoryMapProps> = ({
         map,
         path: activeFullPath.map(([lat, lng]) => ({ lat, lng })),
         strokeColor: '#94a3b8',
-        strokeWeight: 3.5,
-        strokeOpacity: 0.78,
+        strokeWeight: 3,
+        strokeOpacity: 0.48,
         geodesic: true,
       });
       map.fitBounds(historyBounds(activeFullPath), 50);
@@ -298,8 +302,8 @@ export const LocationHistoryMap: React.FC<LocationHistoryMapProps> = ({
           map,
           path: trail,
           strokeColor: '#f78c26',
-          strokeWeight: 5,
-          strokeOpacity: 0.95,
+          strokeWeight: 3.5,
+          strokeOpacity: 0.85,
           geodesic: true,
           zIndex: 5,
         });
@@ -329,9 +333,9 @@ export const LocationHistoryMap: React.FC<LocationHistoryMapProps> = ({
     const highlightLine = new google.maps.Polyline({
       map,
       path: rawCoords,
-      strokeColor: '#f78c26',
-      strokeWeight: 6,
-      strokeOpacity: 0.95,
+      strokeColor: '#2563eb',
+      strokeWeight: 4,
+      strokeOpacity: 0.85,
       geodesic: true,
     });
     highlightPolylineRef.current = highlightLine;
@@ -437,6 +441,19 @@ export const LocationHistoryMap: React.FC<LocationHistoryMapProps> = ({
             aria-label={t('Momento del recorrido')}
           />
           <span>{formatTimeOfDay(activeTimelinePath[activeTimelinePath.length - 1].time)}</span>
+          <button
+            type="button"
+            className="route-history-speed-btn"
+            onClick={() => {
+              const speeds: Array<0.5 | 1 | 2 | 4> = [0.5, 1, 2, 4];
+              const next = speeds[(speeds.indexOf(playbackSpeed) + 1) % speeds.length];
+              setPlaybackSpeed(next);
+            }}
+            title={t('Velocidad de reproducción')}
+            aria-label={t('Velocidad de reproducción')}
+          >
+            {playbackSpeed}x
+          </button>
         </div>
       ) : null}
     </div>
