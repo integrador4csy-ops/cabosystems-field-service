@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import MapView, { Marker, Polyline, PROVIDER_GOOGLE, type LatLng } from 'react-native-maps';
-import { ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Pause, Play, Route, Search, UserRound, Users, X } from 'lucide-react-native';
+import { ChevronDown, ChevronLeft, ChevronRight, ChevronUp, LocateFixed, Pause, Play, Route, Search, UserRound, Users, X } from 'lucide-react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { BOTTOM_BAR_HEIGHT, BOTTOM_BAR_MIN_INSET } from '@/constants/NavigationLayout';
 import { Colors } from '@/constants/Theme';
@@ -84,6 +84,8 @@ export function MobileRouteHistory({ searchQuery, overlayTop }: Props) {
   const [playing, setPlaying] = useState(false);
   const [progress, setProgress] = useState(0);
   const [playbackSpeed, setPlaybackSpeed] = useState<0.5 | 1 | 2 | 4>(1);
+  const [followPlayback, setFollowPlayback] = useState(true);
+  const lastCameraFollowAt = useRef(0);
 
   const points = useMemo(
     () => (useRoadSnap && snappedPoints && snappedPoints.length >= 2 ? snappedPoints : rawPoints),
@@ -144,7 +146,7 @@ export function MobileRouteHistory({ searchQuery, overlayTop }: Props) {
   useEffect(() => {
     if (!playing || points.length < 2) return;
     const maxProgress = points.length - 1;
-    const baseDurationMs = Math.min(26_000, Math.max(7_000, rawPoints.length * 420));
+    const baseDurationMs = Math.min(120_000, Math.max(25_000, rawPoints.length * 1_400));
     const totalDurationMs = baseDurationMs / playbackSpeed;
     const stepMs = 60;
     const delta = (maxProgress / totalDurationMs) * stepMs;
@@ -189,6 +191,15 @@ export function MobileRouteHistory({ searchQuery, overlayTop }: Props) {
   const currentLatLng: LatLng | null = points.length
     ? { latitude: playbackState.point.lat, longitude: playbackState.point.lng }
     : null;
+  useEffect(() => {
+    if (!mapReady || !playing || !followPlayback || !currentLatLng) return;
+    const now = Date.now();
+    if (now - lastCameraFollowAt.current < 240) return;
+    lastCameraFollowAt.current = now;
+    try {
+      mapRef.current?.animateCamera({ center: currentLatLng, zoom: 16 }, { duration: 220 });
+    } catch {}
+  }, [currentLatLng, followPlayback, mapReady, playing]);
   const progressTrail: LatLng[] = useMemo(
     () => playbackState.trail.map((pt) => ({ latitude: pt.lat, longitude: pt.lng })),
     [playbackState.trail]
@@ -204,6 +215,7 @@ export function MobileRouteHistory({ searchQuery, overlayTop }: Props) {
       mapType="standard"
       userInterfaceStyle="light"
       toolbarEnabled={false}
+      onPanDrag={() => setFollowPlayback(false)}
       onMapReady={() => setMapReady(true)}
     >
       {points.length > 1 ? <Polyline coordinates={points} strokeColor="rgba(148, 163, 184, 0.55)" strokeWidth={3} /> : null}
@@ -319,10 +331,26 @@ export function MobileRouteHistory({ searchQuery, overlayTop }: Props) {
     {loading ? <View style={styles.empty}><ActivityIndicator color={Colors.primary} /></View> : !points.length ? <View style={styles.empty}><Route size={24} color={Colors.primary} /><Text style={styles.emptyTitle}>{en ? 'No route recorded' : 'Sin ruta registrada'}</Text><Text style={styles.emptyText}>{en ? 'Choose another technician or date.' : 'Selecciona otro técnico o fecha.'}</Text></View> : null}
 
     {points.length ? <View style={[styles.playback, { bottom }]}>
-      <Pressable onPress={() => { if (progress >= points.length - 1) setProgress(0); setPlaying(value => !value); }} style={styles.playButton}>{playing ? <Pause size={16} color="#FFFFFF" /> : <Play size={16} color="#FFFFFF" />}</Pressable>
+      <Pressable onPress={() => { if (progress >= points.length - 1) setProgress(0); setPlaying(value => { const next = !value; if (next) setFollowPlayback(true); return next; }); }} style={styles.playButton}>{playing ? <Pause size={16} color="#FFFFFF" /> : <Play size={16} color="#FFFFFF" />}</Pressable>
       <Text style={styles.time} numberOfLines={1}>{formatTime(playbackState.point.time, en)}</Text>
       <View style={styles.track}><View style={[styles.progress, { width: `${points.length < 2 ? 100 : (Math.min(progress, points.length - 1) / (points.length - 1)) * 100}%` }]} /></View>
       <Text style={styles.time} numberOfLines={1}>{formatTime(points[points.length - 1].time, en)}</Text>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={en ? 'Follow technician' : 'Seguir al técnico'}
+        onPress={() => {
+          setFollowPlayback((prev) => {
+            const next = !prev;
+            if (next && currentLatLng) {
+              try { mapRef.current?.animateCamera({ center: currentLatLng, zoom: 16 }, { duration: 250 }); } catch {}
+            }
+            return next;
+          });
+        }}
+        style={[styles.snapChip, followPlayback && styles.snapChipActive]}
+      >
+        <LocateFixed size={13} color={followPlayback ? '#C2410C' : '#64748B'} />
+      </Pressable>
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={en ? 'Playback speed' : 'Velocidad de reproducción'}

@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { MapPinned, Navigation, Pause, Play, RefreshCw, Route, ZoomIn, ZoomOut } from 'lucide-react';
+import { LocateFixed, MapPinned, Navigation, Pause, Play, RefreshCw, Route, ZoomIn, ZoomOut } from 'lucide-react';
 import { useLanguage } from '../../context/LanguageContext';
 import { loadGoogleMaps } from '../../lib/googleMapsLoader';
 import type { HistoryTimelineEvent, HistoryStop, HistoryMovement, TimedHistoryPoint } from '../../lib/locationHistoryAnalytics';
@@ -99,6 +99,8 @@ export const LocationHistoryMap: React.FC<LocationHistoryMapProps> = ({
   const [mapError, setMapError] = useState('');
   const [playbackProgress, setPlaybackProgress] = useState(0);
   const [playbackSpeed, setPlaybackSpeed] = useState<0.5 | 1 | 2 | 4>(1);
+  const [followPlayback, setFollowPlayback] = useState(true);
+  const lastCameraPanAtRef = useRef(0);
   const playbackProgressRef = useRef(0);
   playbackProgressRef.current = playbackProgress;
   const [isPlaying, setIsPlaying] = useState(false);
@@ -138,7 +140,7 @@ export const LocationHistoryMap: React.FC<LocationHistoryMapProps> = ({
   useEffect(() => {
     if (!isPlaying || activeTimelinePath.length < 2) return;
     const maxProgress = activeTimelinePath.length - 1;
-    const baseDurationMs = Math.min(28_000, Math.max(7_000, timelinePath.length * 420));
+    const baseDurationMs = Math.min(120_000, Math.max(25_000, timelinePath.length * 1_400));
     const totalDurationMs = baseDurationMs / playbackSpeed;
     const startedAt = performance.now();
     const startProgress = playbackProgressRef.current >= maxProgress ? 0 : playbackProgressRef.current;
@@ -180,6 +182,7 @@ export const LocationHistoryMap: React.FC<LocationHistoryMapProps> = ({
         });
         mapInstanceRef.current = map;
         infoWindowRef.current = new google.maps.InfoWindow({ disableAutoPan: true });
+        map.addListener('dragstart', () => setFollowPlayback(false));
         resizeObserver = new ResizeObserver(() => google.maps.event.trigger(map, 'resize'));
         resizeObserver.observe(mapContainerRef.current);
         setMapError('');
@@ -294,6 +297,16 @@ export const LocationHistoryMap: React.FC<LocationHistoryMapProps> = ({
     marker.position = { lat: point.lat, lng: point.lng };
     marker.title = `${t('Ubicación registrada')} · ${formatTimeOfDay(point.time)}`;
 
+    if (isPlaying && followPlayback) {
+      const now = performance.now();
+      if (now - lastCameraPanAtRef.current >= 160) {
+        lastCameraPanAtRef.current = now;
+        const currentZoom = map.getZoom() || 13;
+        if (currentZoom < 15) map.setZoom(16);
+        map.panTo({ lat: point.lat, lng: point.lng });
+      }
+    }
+
     if (playbackProgress > 0 && trail.length > 1) {
       if (progressPolylineRef.current) {
         progressPolylineRef.current.setPath(trail);
@@ -312,7 +325,7 @@ export const LocationHistoryMap: React.FC<LocationHistoryMapProps> = ({
       progressPolylineRef.current.setMap(null);
       progressPolylineRef.current = null;
     }
-  }, [activeTimelinePath, mapReady, playbackProgress, t]);
+  }, [activeTimelinePath, followPlayback, isPlaying, mapReady, playbackProgress, t]);
 
   useEffect(() => {
     const map = mapInstanceRef.current;
@@ -407,6 +420,26 @@ export const LocationHistoryMap: React.FC<LocationHistoryMapProps> = ({
             <Navigation size={18} />
           </button>
         ) : null}
+        {activeTimelinePath.length > 1 ? (
+          <button
+            type="button"
+            onClick={() => {
+              setFollowPlayback((prev) => {
+                const next = !prev;
+                if (next && mapInstanceRef.current && currentPlaybackPoint) {
+                  mapInstanceRef.current.panTo({ lat: currentPlaybackPoint.lat, lng: currentPlaybackPoint.lng });
+                  if ((mapInstanceRef.current.getZoom() || 13) < 15) mapInstanceRef.current.setZoom(16);
+                }
+                return next;
+              });
+            }}
+            style={followPlayback ? { color: '#f78c26' } : undefined}
+            title={followPlayback ? t('Siguiendo al técnico') : t('Seguir al técnico')}
+            aria-label={t('Seguir al técnico')}
+          >
+            <LocateFixed size={17} />
+          </button>
+        ) : null}
         {onRefresh ? (
           <button type="button" onClick={onRefresh} disabled={isRefreshing} title={t('Actualizar historial')} aria-label={t('Actualizar historial')}>
             <RefreshCw size={17} className={isRefreshing ? 'animate-spin' : ''} />
@@ -420,7 +453,11 @@ export const LocationHistoryMap: React.FC<LocationHistoryMapProps> = ({
             type="button"
             onClick={() => {
               if (playbackProgress >= activeTimelinePath.length - 1) setPlaybackProgress(0);
-              setIsPlaying((playing) => !playing);
+              setIsPlaying((playing) => {
+                const next = !playing;
+                if (next) setFollowPlayback(true);
+                return next;
+              });
             }}
             disabled={activeTimelinePath.length < 2}
             aria-label={isPlaying ? t('Pausar recorrido') : t('Reproducir recorrido')}
