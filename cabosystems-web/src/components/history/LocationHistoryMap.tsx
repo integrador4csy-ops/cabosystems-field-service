@@ -100,7 +100,6 @@ export const LocationHistoryMap: React.FC<LocationHistoryMapProps> = ({
   const [playbackProgress, setPlaybackProgress] = useState(0);
   const [playbackSpeed, setPlaybackSpeed] = useState<0.5 | 1 | 2 | 4>(1);
   const [followPlayback, setFollowPlayback] = useState(true);
-  const lastCameraPanAtRef = useRef(0);
   const playbackProgressRef = useRef(0);
   playbackProgressRef.current = playbackProgress;
   const [isPlaying, setIsPlaying] = useState(false);
@@ -221,16 +220,7 @@ export const LocationHistoryMap: React.FC<LocationHistoryMapProps> = ({
     infoWindowRef.current?.close();
 
     if (activeFullPath.length > 1) {
-      routePolylineRef.current = new google.maps.Polyline({
-        map,
-        path: activeFullPath.map(([lat, lng]) => ({ lat, lng })),
-        strokeColor: '#94a3b8',
-        strokeWeight: 3,
-        strokeOpacity: 0.48,
-        geodesic: true,
-      });
       map.fitBounds(historyBounds(activeFullPath), 50);
-
     } else if (activeFullPath.length === 1) {
       map.setCenter({ lat: activeFullPath[0][0], lng: activeFullPath[0][1] });
       map.setZoom(16);
@@ -298,13 +288,9 @@ export const LocationHistoryMap: React.FC<LocationHistoryMapProps> = ({
     marker.title = `${t('Ubicación registrada')} · ${formatTimeOfDay(point.time)}`;
 
     if (isPlaying && followPlayback) {
-      const now = performance.now();
-      if (now - lastCameraPanAtRef.current >= 160) {
-        lastCameraPanAtRef.current = now;
-        const currentZoom = map.getZoom() || 13;
-        if (currentZoom < 15) map.setZoom(16);
-        map.panTo({ lat: point.lat, lng: point.lng });
-      }
+      const currentZoom = map.getZoom() || 13;
+      if (currentZoom < 15) map.setZoom(16);
+      map.setCenter({ lat: point.lat, lng: point.lng });
     }
 
     if (playbackProgress > 0 && trail.length > 1) {

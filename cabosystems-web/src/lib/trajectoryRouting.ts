@@ -197,13 +197,56 @@ export function interpolateAlongTimedPath(
   if (points.length === 0) {
     return { point: { lat: 0, lng: 0, time: Date.now() }, trail: [] };
   }
-  const clamped = Math.max(0, Math.min(points.length - 1, progress));
-  const idx = Math.floor(clamped);
-  const frac = clamped - idx;
-  const baseTrail = points.slice(0, idx + 1).map(({ lat, lng }) => ({ lat, lng }));
-  if (idx >= points.length - 1 || frac <= 0.001) {
-    return { point: points[idx], trail: baseTrail };
+  if (points.length === 1) {
+    return { point: points[0], trail: [{ lat: points[0].lat, lng: points[0].lng }] };
   }
+  const maxProgress = points.length - 1;
+  const clamped = Math.max(0, Math.min(maxProgress, progress));
+  if (clamped <= 0) {
+    return { point: points[0], trail: [{ lat: points[0].lat, lng: points[0].lng }] };
+  }
+  if (clamped >= maxProgress) {
+    return {
+      point: points[maxProgress],
+      trail: points.map(({ lat, lng }) => ({ lat, lng })),
+    };
+  }
+
+  // Interpolate uniformly by cumulative distance so the avatar moves at constant speed
+  // instead of speeding up on long segments and slowing down on dense curves.
+  const cumDist: number[] = [0];
+  let totalDist = 0;
+  for (let i = 1; i < points.length; i += 1) {
+    totalDist += haversineDistanceMeters(points[i - 1], points[i]);
+    cumDist.push(totalDist);
+  }
+
+  if (totalDist <= 1) {
+    const idx = Math.floor(clamped);
+    const frac = clamped - idx;
+    const baseTrail = points.slice(0, idx + 1).map(({ lat, lng }) => ({ lat, lng }));
+    if (idx >= maxProgress || frac <= 0.001) {
+      return { point: points[idx], trail: baseTrail };
+    }
+    const a = points[idx];
+    const b = points[idx + 1];
+    const interpolated: TimedLatLngPoint = {
+      lat: a.lat + (b.lat - a.lat) * frac,
+      lng: a.lng + (b.lng - a.lng) * frac,
+      time: Math.round(a.time + (b.time - a.time) * frac),
+    };
+    baseTrail.push({ lat: interpolated.lat, lng: interpolated.lng });
+    return { point: interpolated, trail: baseTrail };
+  }
+
+  const targetDist = totalDist * (clamped / maxProgress);
+  let idx = 0;
+  while (idx < maxProgress - 1 && cumDist[idx + 1] < targetDist) {
+    idx += 1;
+  }
+  const segStart = cumDist[idx];
+  const segLen = Math.max(0.0001, cumDist[idx + 1] - segStart);
+  const frac = Math.max(0, Math.min(1, (targetDist - segStart) / segLen));
   const a = points[idx];
   const b = points[idx + 1];
   const interpolated: TimedLatLngPoint = {
@@ -211,8 +254,9 @@ export function interpolateAlongTimedPath(
     lng: a.lng + (b.lng - a.lng) * frac,
     time: Math.round(a.time + (b.time - a.time) * frac),
   };
-  baseTrail.push({ lat: interpolated.lat, lng: interpolated.lng });
-  return { point: interpolated, trail: baseTrail };
+  const trail = points.slice(0, idx + 1).map(({ lat, lng }) => ({ lat, lng }));
+  trail.push({ lat: interpolated.lat, lng: interpolated.lng });
+  return { point: interpolated, trail };
 }
 
 function cacheInsert<T>(map: Map<string, T>, key: string, value: T, limit = 60) {

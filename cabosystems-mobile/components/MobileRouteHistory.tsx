@@ -194,10 +194,10 @@ export function MobileRouteHistory({ searchQuery, overlayTop }: Props) {
   useEffect(() => {
     if (!mapReady || !playing || !followPlayback || !currentLatLng) return;
     const now = Date.now();
-    if (now - lastCameraFollowAt.current < 240) return;
+    if (now - lastCameraFollowAt.current < 90) return;
     lastCameraFollowAt.current = now;
     try {
-      mapRef.current?.animateCamera({ center: currentLatLng, zoom: 16 }, { duration: 220 });
+      mapRef.current?.setCamera({ center: currentLatLng, zoom: 16 });
     } catch {}
   }, [currentLatLng, followPlayback, mapReady, playing]);
   const progressTrail: LatLng[] = useMemo(
@@ -218,7 +218,6 @@ export function MobileRouteHistory({ searchQuery, overlayTop }: Props) {
       onPanDrag={() => setFollowPlayback(false)}
       onMapReady={() => setMapReady(true)}
     >
-      {points.length > 1 ? <Polyline coordinates={points} strokeColor="rgba(148, 163, 184, 0.55)" strokeWidth={3} /> : null}
       {progress > 0 && progressTrail.length > 1 ? <Polyline coordinates={progressTrail} strokeColor="rgba(247, 140, 38, 0.85)" strokeWidth={3.5} /> : null}
       {currentLatLng ? <Marker coordinate={currentLatLng} anchor={{ x: 0.5, y: 0.5 }}>
         <View style={styles.personMarker}><UserRound size={19} color="#FFFFFF" strokeWidth={2.2} /></View>
