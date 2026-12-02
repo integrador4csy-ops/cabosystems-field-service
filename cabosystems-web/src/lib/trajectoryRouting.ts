@@ -234,13 +234,6 @@ export function computeAdaptivePlaybackProgress(
     idx += 1;
   }
 
-  let totalMovingDist = 0;
-  for (let i = 1; i < points.length; i += 1) {
-    const d = haversineDistanceMeters(points[i - 1], points[i]);
-    if (d >= 10) totalMovingDist += d;
-  }
-  const totalMovingMs = estimatePlaybackDurationMs(points);
-
   let remainingFrameMs = Math.max(0, dtFrameMs * speed);
   let steps = 0;
   while (remainingFrameMs > 0.001 && idx < maxProgress && steps < 64) {
@@ -262,12 +255,8 @@ export function computeAdaptivePlaybackProgress(
       // Parked/stationary segment: glide through quickly (~0.4s to ~2.2s at 1x)
       segPlaybackMs = Math.min(2_200, Math.max(400, (segTime / 3_600_000) * 350));
     } else {
-      // Moving segment: allocate time proportional to distance, scaled by real speed (walking vs driving)
-      const derivedSpeed = segTime > 0 ? (segDist / (segTime / 3_600_000)) : 35;
-      const effectiveSpeed = avgSegSpeed > 1 ? avgSegSpeed : derivedSpeed;
-      const speedFactor = Math.max(0.55, Math.min(2.2, effectiveSpeed / 40));
-      const baseSegMs = totalMovingDist > 1 ? totalMovingMs * (segDist / totalMovingDist) : totalMovingMs;
-      segPlaybackMs = Math.max(8, baseSegMs / speedFactor);
+      // Moving segment: ~1 real minute = 1 second at 1x (60,000 ms -> 1,000 ms)
+      segPlaybackMs = Math.max(8, Math.min(90_000, segTime / 60));
     }
 
     const remainingSegTime = Math.max(0, b.time - currentTime);
@@ -451,13 +440,15 @@ export async function snapPathToRoads(points: LatLngPoint[]): Promise<{ coordina
         code?: string;
         matchings?: Array<{ geometry?: { coordinates?: [number, number][] } }>;
       };
-      if (data.code === 'Ok' && data.matchings?.length === 1) {
+      if (data.code === 'Ok' && data.matchings && data.matchings.length >= 1) {
         const snapped: LatLngPoint[] = [];
-        const coords = data.matchings[0].geometry?.coordinates || [];
-        for (const [lng, lat] of coords) {
-          const prev = snapped[snapped.length - 1];
-          if (!prev || haversineDistanceMeters(prev, { lat, lng }) >= 3) {
-            snapped.push({ lat, lng });
+        for (const matching of data.matchings) {
+          const coords = matching.geometry?.coordinates || [];
+          for (const [lng, lat] of coords) {
+            const prev = snapped[snapped.length - 1];
+            if (!prev || haversineDistanceMeters(prev, { lat, lng }) >= 3) {
+              snapped.push({ lat, lng });
+            }
           }
         }
         if (snapped.length >= 2 && !hasLargeSegmentJump(snapped)) {
@@ -505,19 +496,23 @@ export function alignTimestampsToSnappedPath(
       snappedIdxForOrig[j] = snapped.length - 1;
       continue;
     }
-    if (haversineDistanceMeters(original[j], original[j - 1]) < 20) {
+    const stepDist = haversineDistanceMeters(original[j - 1], original[j]);
+    if (stepDist < 20) {
       snappedIdxForOrig[j] = sCursor;
       continue;
     }
     let bestIdx = sCursor;
     let bestDist = haversineDistanceMeters(original[j], snapped[sCursor]);
-    const maxSearch = Math.min(snapped.length - 1, sCursor + Math.max(35, Math.ceil(snapped.length * 0.45)));
-    for (let s = sCursor + 1; s <= maxSearch; s += 1) {
+    const maxRoadSpan = Math.max(stepDist * 2.5, 2_000);
+    for (let s = sCursor + 1; s < snapped.length; s += 1) {
+      if (cumDist[s] - cumDist[sCursor] > maxRoadSpan && bestDist <= 120) break;
       const d = haversineDistanceMeters(original[j], snapped[s]);
       if (d < bestDist) {
         bestDist = d;
         bestIdx = s;
       }
+      // Stop early once we clearly reached this waypoint and start moving away
+      if (bestDist <= 35 && d > bestDist + 40) break;
     }
     sCursor = bestIdx;
     snappedIdxForOrig[j] = bestIdx;
