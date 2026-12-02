@@ -134,8 +134,10 @@ export const LocationHistoryMap: React.FC<LocationHistoryMapProps> = ({
     setPlaybackProgress(0);
     setIsPlaying(false);
     setSnappedTimeline(null);
+  }, [timelinePath]);
 
-    if (timelinePath.length < 2) return;
+  useEffect(() => {
+    if (!mapReady || timelinePath.length < 2) return;
     let cancelled = false;
     void snapTimelineBySegments(timelinePath).then((result) => {
       if (cancelled || !result.matched) return;
@@ -144,7 +146,7 @@ export const LocationHistoryMap: React.FC<LocationHistoryMapProps> = ({
     return () => {
       cancelled = true;
     };
-  }, [timelinePath]);
+  }, [mapReady, timelinePath]);
 
   useEffect(() => {
     if (!isPlaying || activeTimelinePath.length < 2) return;

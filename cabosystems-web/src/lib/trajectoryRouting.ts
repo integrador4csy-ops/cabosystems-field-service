@@ -457,34 +457,37 @@ export async function snapPathToRoads(points: LatLngPoint[]): Promise<{ coordina
   if (cached) return { coordinates: cached, matched: true };
 
   try {
-    const coordsStr = sampled.map((p) => `${p.lng.toFixed(6)},${p.lat.toFixed(6)}`).join(';');
-    const radiusesStr = sampled.map(() => '100').join(';');
-    const url = `${OSRM_BASE}/match/v1/driving/${coordsStr}?overview=full&geometries=geojson&gaps=split&tidy=true&radiuses=${radiusesStr}`;
+    // OSRM /match needs dense GPS points; for sparse 2-3 point hops go straight to road routing
+    if (sampled.length >= 4) {
+      const coordsStr = sampled.map((p) => `${p.lng.toFixed(6)},${p.lat.toFixed(6)}`).join(';');
+      const radiusesStr = sampled.map(() => '100').join(';');
+      const url = `${OSRM_BASE}/match/v1/driving/${coordsStr}?overview=full&geometries=geojson&gaps=split&tidy=true&radiuses=${radiusesStr}`;
 
-    const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
-    const timeout = controller ? setTimeout(() => controller.abort(), 7000) : null;
-    const response = await fetch(url, controller ? { signal: controller.signal } : undefined);
-    if (timeout) clearTimeout(timeout);
+      const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+      const timeout = controller ? setTimeout(() => controller.abort(), 7000) : null;
+      const response = await fetch(url, controller ? { signal: controller.signal } : undefined);
+      if (timeout) clearTimeout(timeout);
 
-    if (response.ok) {
-      const data = (await response.json()) as {
-        code?: string;
-        matchings?: Array<{ geometry?: { coordinates?: [number, number][] } }>;
-      };
-      if (data.code === 'Ok' && data.matchings && data.matchings.length >= 1) {
-        const snapped: LatLngPoint[] = [];
-        for (const matching of data.matchings) {
-          const coords = matching.geometry?.coordinates || [];
-          for (const [lng, lat] of coords) {
-            const prev = snapped[snapped.length - 1];
-            if (!prev || haversineDistanceMeters(prev, { lat, lng }) >= 3) {
-              snapped.push({ lat, lng });
+      if (response.ok) {
+        const data = (await response.json()) as {
+          code?: string;
+          matchings?: Array<{ geometry?: { coordinates?: [number, number][] } }>;
+        };
+        if (data.code === 'Ok' && data.matchings && data.matchings.length >= 1) {
+          const snapped: LatLngPoint[] = [];
+          for (const matching of data.matchings) {
+            const coords = matching.geometry?.coordinates || [];
+            for (const [lng, lat] of coords) {
+              const prev = snapped[snapped.length - 1];
+              if (!prev || haversineDistanceMeters(prev, { lat, lng }) >= 3) {
+                snapped.push({ lat, lng });
+              }
             }
           }
-        }
-        if (snapped.length >= 2 && !hasLargeSegmentJump(snapped)) {
-          cacheInsert(snapCache, cacheKey, snapped);
-          return { coordinates: snapped, matched: true };
+          if (snapped.length >= 2 && !hasLargeSegmentJump(snapped)) {
+            cacheInsert(snapCache, cacheKey, snapped);
+            return { coordinates: snapped, matched: true };
+          }
         }
       }
     }
