@@ -47,10 +47,6 @@ export const LocationTimeline: React.FC<LocationTimelineProps> = ({
     return { icon: MapPin, text: t('Parada'), tone: 'regular' };
   };
 
-  const firstStart = events[0].startTime;
-  const lastEnd = events[events.length - 1].endTime;
-  const totalDaySpan = Math.max(1, lastEnd - firstStart);
-
   return (
     <div className="location-timeline">
       {isLoadingPlaces && (
@@ -59,33 +55,6 @@ export const LocationTimeline: React.FC<LocationTimelineProps> = ({
           {t('Identificando lugares de las paradas...')}
         </div>
       )}
-
-      <div className="location-timeline-daybar-wrap" aria-label={t('Resumen visual del día')}>
-        <div className="location-timeline-daybar">
-          {events.map((ev) => {
-            const pct = Math.max(2, ((ev.endTime - ev.startTime) / totalDaySpan) * 100);
-            const isMove = ev.type === 'movement';
-            const isProlonged = ev.type === 'stop' && (ev as HistoryStop).isProlonged;
-            const title = isMove
-              ? `${formatTimeOfDay(ev.startTime)}–${formatTimeOfDay(ev.endTime)} · ${t('Traslado')} (${formatDurationMs(ev.durationMs)})`
-              : `${formatTimeOfDay(ev.startTime)}–${formatTimeOfDay(ev.endTime)} · ${(ev as HistoryStop).placeName || t('Parada')} (${formatDurationMs(ev.durationMs)})`;
-            return (
-              <button
-                key={`bar-${ev.id}`}
-                type="button"
-                title={title}
-                onClick={() => onSelectEvent(ev)}
-                style={{ width: `${pct}%` }}
-                className={`location-timeline-daybar-seg ${isMove ? 'is-move' : isProlonged ? 'is-prolonged' : 'is-stop'} ${selectedEventId === ev.id ? 'is-selected' : ''}`}
-              />
-            );
-          })}
-        </div>
-        <div className="location-timeline-daybar-times">
-          <span>{formatTimeOfDay(firstStart)}</span>
-          <span>{formatTimeOfDay(lastEnd)}</span>
-        </div>
-      </div>
 
       <ol>
         {events.map((event, index) => {

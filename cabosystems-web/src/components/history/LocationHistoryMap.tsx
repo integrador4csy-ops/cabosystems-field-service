@@ -113,6 +113,7 @@ export const LocationHistoryMap: React.FC<LocationHistoryMapProps> = ({
   const [followPlayback, setFollowPlayback] = useState(true);
   const playbackProgressRef = useRef(0);
   playbackProgressRef.current = playbackProgress;
+  const lastPausedStopIdRef = useRef<string | null>(null);
   const [isPlaying, setIsPlaying] = useState(false);
   const [snappedTimeline, setSnappedTimeline] = useState<TimedHistoryPoint[] | null>(null);
   const [useRoadSnap, setUseRoadSnap] = useState(true);
@@ -134,6 +135,7 @@ export const LocationHistoryMap: React.FC<LocationHistoryMapProps> = ({
     setPlaybackProgress(0);
     setIsPlaying(false);
     setSnappedTimeline(null);
+    lastPausedStopIdRef.current = null;
   }, [timelinePath]);
 
   useEffect(() => {
@@ -151,14 +153,51 @@ export const LocationHistoryMap: React.FC<LocationHistoryMapProps> = ({
   useEffect(() => {
     if (!isPlaying || activeTimelinePath.length < 2) return;
     const maxProgress = activeTimelinePath.length - 1;
+    const startTime = activeTimelinePath[0].time;
+    const endTime = activeTimelinePath[maxProgress].time;
+    const totalSpan = Math.max(1, endTime - startTime);
+    const stops = events.filter((ev): ev is HistoryStop => ev.type === 'stop');
     let lastTick = performance.now();
     let current = playbackProgressRef.current >= maxProgress ? 0 : playbackProgressRef.current;
+    if (current === 0) lastPausedStopIdRef.current = null;
     let rafId = 0;
 
     const tick = (now: number) => {
       const dtFrameMs = Math.min(100, Math.max(0, now - lastTick));
       lastTick = now;
+      const prevTime = startTime + totalSpan * (current / maxProgress);
       const next = computeAdaptivePlaybackProgress(activeTimelinePath, current, dtFrameMs, playbackSpeed);
+      const nextTime = startTime + totalSpan * (next / maxProgress);
+
+      const hitStop = stops.find(
+        (stop) =>
+          stop.startTime > startTime + 30_000 &&
+          prevTime < stop.startTime &&
+          nextTime >= stop.startTime &&
+          lastPausedStopIdRef.current !== stop.id
+      );
+
+      if (hitStop) {
+        lastPausedStopIdRef.current = hitStop.id;
+        const stopProgress = Math.max(0, Math.min(maxProgress, ((hitStop.startTime - startTime) / totalSpan) * maxProgress));
+        setPlaybackProgress(stopProgress);
+        setIsPlaying(false);
+        const map = mapInstanceRef.current;
+        if (map && infoWindowRef.current) {
+          map.panTo({ lat: hitStop.lat, lng: hitStop.lng });
+          infoWindowRef.current.setContent(
+            createStopInfoWindowElement(
+              hitStop.placeName || t('Parada'),
+              `${formatTimeOfDay(hitStop.startTime)} – ${formatTimeOfDay(hitStop.endTime)} · ${formatDurationMs(hitStop.durationMs)}`,
+              hitStop.isProlonged ? t('Parada prolongada (>20 min)') : undefined
+            )
+          );
+          infoWindowRef.current.setPosition({ lat: hitStop.lat, lng: hitStop.lng });
+          infoWindowRef.current.open({ map });
+        }
+        return;
+      }
+
       current = next;
       if (next >= maxProgress) {
         setPlaybackProgress(maxProgress);
@@ -171,7 +210,7 @@ export const LocationHistoryMap: React.FC<LocationHistoryMapProps> = ({
 
     rafId = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(rafId);
-  }, [activeTimelinePath, isPlaying, playbackSpeed]);
+  }, [activeTimelinePath, events, isPlaying, playbackSpeed, t]);
 
   useEffect(() => {
     let active = true;
@@ -400,6 +439,29 @@ export const LocationHistoryMap: React.FC<LocationHistoryMapProps> = ({
 
   const isPlaybackMoving = (currentPlaybackPoint?.speedKmH || 0) >= 2.5 || currentPlaybackPoint?.actividad === 'conduciendo' || currentPlaybackPoint?.actividad === 'caminando';
 
+  const scrubberMeta = useMemo(() => {
+    if (activeTimelinePath.length < 2) return { segments: [], stopDots: [] };
+    const start = activeTimelinePath[0].time;
+    const end = activeTimelinePath[activeTimelinePath.length - 1].time;
+    const span = Math.max(1, end - start);
+    const segments = events.map((ev) => {
+      const leftPct = Math.max(0, Math.min(100, ((ev.startTime - start) / span) * 100));
+      const rightPct = Math.max(leftPct, Math.min(100, ((ev.endTime - start) / span) * 100));
+      const widthPct = Math.max(1.2, rightPct - leftPct);
+      const kind = ev.type === 'movement' ? 'move' : (ev as HistoryStop).isProlonged ? 'prolonged' : 'stop';
+      return { id: ev.id, leftPct, widthPct, kind };
+    });
+    const stopDots = events
+      .filter((ev): ev is HistoryStop => ev.type === 'stop')
+      .map((stop) => ({
+        id: stop.id,
+        pct: Math.max(0, Math.min(100, ((stop.startTime - start) / span) * 100)),
+        label: `${formatTimeOfDay(stop.startTime)} · ${stop.placeName || t('Parada')}`,
+        stop,
+      }));
+    return { segments, stopDots };
+  }, [activeTimelinePath, events, t]);
+
   return (
     <div className="route-history-map">
       <div ref={mapContainerRef} className="route-history-map-canvas" />
@@ -491,18 +553,45 @@ export const LocationHistoryMap: React.FC<LocationHistoryMapProps> = ({
           <span className={`route-history-status-pill ${isPlaybackMoving ? 'is-moving' : ''}`}>
             {playbackStatusLabel}
           </span>
-          <input
-            type="range"
-            min="0"
-            max={Math.max(0, activeTimelinePath.length - 1)}
-            step="0.05"
-            value={Math.min(playbackProgress, Math.max(0, activeTimelinePath.length - 1))}
-            onChange={(event) => {
-              setIsPlaying(false);
-              setPlaybackProgress(Number(event.target.value));
-            }}
-            aria-label={t('Momento del recorrido')}
-          />
+          <div className="route-history-scrubber">
+            <div className="route-history-segments" aria-hidden="true">
+              {scrubberMeta.segments.map((seg) => (
+                <span
+                  key={seg.id}
+                  className={`is-${seg.kind}`}
+                  style={{ left: `${seg.leftPct}%`, width: `${seg.widthPct}%` }}
+                />
+              ))}
+            </div>
+            {scrubberMeta.stopDots.map((dot) => (
+              <button
+                key={`dot-${dot.id}`}
+                type="button"
+                className="route-history-stop-dot"
+                style={{ left: `${dot.pct}%` }}
+                title={dot.label}
+                aria-label={dot.label}
+                onClick={() => {
+                  setIsPlaying(false);
+                  lastPausedStopIdRef.current = dot.id;
+                  onSelectEvent(dot.stop);
+                }}
+              />
+            ))}
+            <input
+              type="range"
+              min="0"
+              max={Math.max(0, activeTimelinePath.length - 1)}
+              step="0.05"
+              value={Math.min(playbackProgress, Math.max(0, activeTimelinePath.length - 1))}
+              onChange={(event) => {
+                setIsPlaying(false);
+                lastPausedStopIdRef.current = null;
+                setPlaybackProgress(Number(event.target.value));
+              }}
+              aria-label={t('Momento del recorrido')}
+            />
+          </div>
           <span>{formatTimeOfDay(activeTimelinePath[activeTimelinePath.length - 1].time)}</span>
           <button
             type="button"

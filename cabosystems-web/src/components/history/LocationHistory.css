@@ -175,7 +175,15 @@
 .route-history-playback button:hover { background: var(--color-brand-700); }
 .route-history-playback button:disabled { color: var(--color-slate-400); background: var(--color-slate-100); }
 .route-history-playback span { color: var(--color-slate-600); font-size: 11px; font-variant-numeric: tabular-nums; text-align: center; }
-.route-history-playback input { width: 100%; height: 4px; accent-color: var(--color-brand-600); cursor: pointer; }
+.route-history-scrubber { position: relative; display: flex; align-items: center; width: 100%; height: 24px; }
+.route-history-segments { position: absolute; left: 0; right: 0; height: 8px; border-radius: 999px; overflow: hidden; background: var(--color-slate-200); pointer-events: none; }
+.route-history-segments > span { position: absolute; top: 0; bottom: 0; }
+.route-history-segments > span.is-move { background: var(--color-brand-500); }
+.route-history-segments > span.is-stop { background: #cbd5e1; }
+.route-history-segments > span.is-prolonged { background: #fde68a; }
+.route-history-stop-dot { position: absolute; z-index: 4; top: 50%; width: 10px !important; height: 10px !important; min-width: 0 !important; padding: 0 !important; transform: translate(-50%, -50%); border: 2px solid #fff !important; border-radius: 999px !important; background: #334155 !important; box-shadow: 0 1px 3px rgb(15 23 42 / 30%) !important; cursor: pointer; }
+.route-history-stop-dot:hover { transform: translate(-50%, -50%) scale(1.25); background: var(--color-brand-600) !important; }
+.route-history-scrubber input { position: relative; z-index: 3; width: 100%; height: 24px; margin: 0; background: transparent; accent-color: var(--color-brand-600); cursor: pointer; }
 
 @media (max-width: 1180px) {
   .location-history-timeline-panel { width: 320px; }
