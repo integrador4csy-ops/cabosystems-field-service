@@ -1,12 +1,13 @@
 import { useTranslation as useInterfaceTranslation } from '@/lib/i18n';
-import React, { memo, useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import React, { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { ViewInstance } from 'react-native';
 import { View, Text, Pressable, StyleSheet, Linking, Modal, ScrollView, TouchableOpacity } from 'react-native';
 import Animated, { cancelAnimation, useSharedValue, useAnimatedStyle, withSpring } from 'react-native-reanimated';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import { scheduleOnRN } from 'react-native-worklets';
 import { Image } from 'expo-image';
-import { Pin, Play, CheckCheck, Reply, Download, MapPin, Check, CheckCircle2, X } from 'lucide-react-native';
+import { Pin, Play, CheckCheck, Clock, Reply, Download, MapPin, Check, CheckCircle2, X } from 'lucide-react-native';
+import { resolveCachedChatImageUri } from '@/lib/chatOfflineQueue';
 import { ChatPalette as P } from '@/constants/Theme';
 import { CHAT_COPY } from '@/lib/chatCopy';
 import { useTranslation } from '@/lib/i18n';
@@ -42,8 +43,8 @@ function senderInitials(name?: string | null): string {
   return initials || 'T';
 }
 
-export const ChatMessageBubble = memo(function ChatMessageBubble({ message, userId, startsSenderGroup = true, pinned, highlighted, selected, onActions, onReply, onReaction, onImage, onVideo, onDocument, onJump, onError }: {
-  message: ChatMessage; userId: string; startsSenderGroup?: boolean; pinned: boolean; highlighted: boolean; selected: boolean;
+export const ChatMessageBubble = memo(function ChatMessageBubble({ message, userId, startsSenderGroup = true, pinned, highlighted, selected, skipMediaSave = false, onActions, onReply, onReaction, onImage, onVideo, onDocument, onJump, onError }: {
+  message: ChatMessage; userId: string; startsSenderGroup?: boolean; pinned: boolean; highlighted: boolean; selected: boolean; skipMediaSave?: boolean;
   onActions: (message: ChatMessage, measure: (callback: (rect: ChatRect) => void) => void) => void; onReaction: (id: string, emoji: string) => void;
   onImage: (url: string) => void; onVideo?: (url: string, meta?: ChatMessage['media_meta'], title?: string) => void;
   onDocument?: (url: string, meta?: ChatMessage['media_meta'], title?: string) => void;
@@ -52,6 +53,24 @@ export const ChatMessageBubble = memo(function ChatMessageBubble({ message, user
 }) {
   const { t: tr } = useInterfaceTranslation();
   const [pollModalOpen, setPollModalOpen] = useState(false);
+  const [cachedImageUri, setCachedImageUri] = useState<string | null>(null);
+  const isPending = Boolean((message as ChatMessage & { __pending?: boolean }).__pending);
+
+  useEffect(() => {
+    let active = true;
+    if (message.tipo !== 'imagen' || !message.media_url) {
+      setCachedImageUri(null);
+      return;
+    }
+    if (skipMediaSave) {
+      setCachedImageUri(message.media_url);
+      return;
+    }
+    void resolveCachedChatImageUri(message.grupo_id, message.id, message.media_url, false).then((uri) => {
+      if (active) setCachedImageUri(uri);
+    });
+    return () => { active = false; };
+  }, [message.grupo_id, message.id, message.media_url, message.tipo, skipMediaSave]);
   if (message.tipo === 'sistema') {
     return <ChatSystemMessage message={message} onImage={onImage} />;
   }
@@ -125,7 +144,7 @@ export const ChatMessageBubble = memo(function ChatMessageBubble({ message, user
           <Text style={[styles.sender, message.reply ? styles.senderInReply : null]}>{message.profiles?.nombre || c.colleague}</Text>
         ) : null}
         {message.reply ? <Pressable accessibilityRole="button" accessibilityLabel={c.original} onPress={() => onJump(message.reply!.id)} onLongPress={select} delayLongPress={350} style={styles.quote}><ReplyPreview message={message.reply} userId={userId} outgoing={isMe && !noBubble && !isDocument} /></Pressable> : null}
-        {message.tipo === 'imagen' && message.media_url ? <Pressable accessibilityRole="button" accessibilityLabel={c.photo} onPress={() => onImage(message.media_url!)} onLongPress={select} delayLongPress={350}><Image source={{ uri: message.media_url }} style={styles.image} contentFit="cover" cachePolicy="memory-disk" recyclingKey={message.id} /></Pressable> : null}
+        {message.tipo === 'imagen' && message.media_url ? <Pressable accessibilityRole="button" accessibilityLabel={c.photo} onPress={() => onImage(cachedImageUri || message.media_url!)} onLongPress={select} delayLongPress={350}><Image source={{ uri: cachedImageUri || message.media_url }} style={styles.image} contentFit="cover" cachePolicy={skipMediaSave ? 'none' : 'memory-disk'} recyclingKey={message.id} /></Pressable> : null}
         {message.tipo === 'sticker' && message.media_url ? <Image source={{ uri: message.media_url }} style={styles.sticker} contentFit="contain" cachePolicy="memory-disk" recyclingKey={message.id} /> : null}
         {message.tipo === 'video' && message.media_url ? <Pressable accessibilityRole="button" accessibilityLabel={`${c.video}${message.media_meta?.duration ? `, ${formatVideoDuration(message.media_meta.duration)}` : ''}`} onLongPress={select} delayLongPress={350} onPress={() => { if (onVideo) { onVideo(message.media_url!, message.media_meta, message.profiles?.nombre ? tr('Video de {value0}', {value0: message.profiles.nombre}) : undefined); } else { void Linking.openURL(message.media_url!).catch(onError); } }} style={styles.video}>
           <ChatVideoPreview url={message.media_url!} thumbnailUrl={message.media_thumbnail_url} />
@@ -336,7 +355,7 @@ export const ChatMessageBubble = memo(function ChatMessageBubble({ message, user
           }
           return null;
         })()}
-        {!isPollCard ? <View style={styles.meta}>{pinned ? <Pin size={11} color={outgoingColor} accessibilityLabel={c.pinStatus} /> : null}<Text style={[styles.time, outgoingText]}>{new Date(message.created_at).toLocaleTimeString(language === 'es' ? 'es-MX' : 'en-US', { hour: '2-digit', minute: '2-digit' })}</Text>{isMe ? <CheckCheck size={13} color={isDocument ? P.accent : outgoingColor} /> : null}</View> : null}
+        {!isPollCard ? <View style={styles.meta}>{pinned ? <Pin size={11} color={outgoingColor} accessibilityLabel={c.pinStatus} /> : null}<Text style={[styles.time, outgoingText]}>{new Date(message.created_at).toLocaleTimeString(language === 'es' ? 'es-MX' : 'en-US', { hour: '2-digit', minute: '2-digit' })}</Text>{isMe ? (isPending ? <Clock size={12} color={isDocument ? P.accent : outgoingColor} /> : <CheckCheck size={13} color={isDocument ? P.accent : outgoingColor} />) : null}</View> : null}
         {hasVisibleReactions ? <View style={[styles.reactions, isMe ? styles.reactionsMe : styles.reactionsOther]}><View style={styles.reactionsBubble}>{visibleReactions.map(([emoji, reaction]) => <Pressable key={emoji} accessibilityRole="button" accessibilityLabel={`${c.react} ${emoji}, ${reaction.count}`} accessibilityState={{ selected: reaction.mine }} onPress={() => onReaction(message.id, emoji)} onLongPress={select} delayLongPress={350} style={[styles.reaction, reaction.mine && styles.myReaction]}><FluentEmoji emoji={emoji} size={19} />{reaction.count > 1 ? <Text style={styles.reactionCount}>{reaction.count}</Text> : null}</Pressable>)}</View></View> : null}
       </View>
     </View>

@@ -8,6 +8,8 @@
     "scheme": "cabosystemsmobile",
     "userInterfaceStyle": "light",
     "splash": {
+      "image": "./assets/images/splash-blank.png",
+      "resizeMode": "contain",
       "backgroundColor": "#ffffff"
     },
     "ios": {
@@ -25,6 +27,8 @@
         "backgroundColor": "#ffffff"
       },
       "splash": {
+        "image": "./assets/images/splash-blank.png",
+        "resizeMode": "contain",
         "backgroundColor": "#ffffff"
       },
       "package": "com.cabosystems.fieldservice",
@@ -56,6 +60,14 @@
     "plugins": [
       "./plugins/withGradleCompatibility",
       "./plugins/withChatNotifications",
+      [
+        "expo-splash-screen",
+        {
+          "backgroundColor": "#ffffff",
+          "image": "./assets/images/splash-blank.png",
+          "imageWidth": 200
+        }
+      ],
       "expo-router",
       "expo-font",
       "expo-status-bar",

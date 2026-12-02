@@ -3,6 +3,7 @@ import React, { useEffect, useState } from 'react';
 import { ActivityIndicator, Linking, Pressable, StyleSheet, Text, View } from 'react-native';
 import { Camera } from 'lucide-react-native';
 import { getTaskProgressHistory, type TaskProgressActivity } from '@/lib/api';
+import { readOfflineTaskBundle } from '@/lib/assignedTaskOfflineStore';
 import { useTranslation } from '@/lib/i18n';
 import { getLocale } from '@/lib/localization';
 
@@ -55,7 +56,15 @@ export function TaskProgressHistory({ taskId, version }: { taskId: string; versi
           setRows(value);
         }
       })
-      .catch(() => { if (active) setError(true); })
+      .catch(async () => {
+        const offline = await readOfflineTaskBundle(taskId);
+        if (active && offline?.progress) {
+          setRows(offline.progress);
+          setError(false);
+        } else if (active) {
+          setError(true);
+        }
+      })
       .finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
   }, [taskId, version, retry]);

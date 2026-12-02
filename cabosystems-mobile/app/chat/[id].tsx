@@ -8,6 +8,8 @@ import { useLocalSearchParams, useRouter, useFocusEffect } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Image } from 'expo-image';
 import { BlurView } from 'expo-blur';
+import NetInfo from '@react-native-community/netinfo';
+import { randomUUID } from 'expo-crypto';
 import * as Location from 'expo-location';
 import { StatusBar } from 'expo-status-bar';
 import { useChatRecorder } from '@/lib/useChatRecorder';
@@ -36,6 +38,14 @@ import { stickerLibrary } from '@/lib/stickerLibrary';
 import { useChatTyping } from '@/lib/useChatTyping';
 import { TypingIndicator } from '@/components/chat/TypingIndicator';
 import { getCachedChatRoom, getCachedChatGroup, saveChatRoom, forgetChatRoom, loadChatRoom, olderChatMessages, getStoredChatMessage, getSavedChatGroups, persistChatRoom, subscribeChatRooms, removeStoredChatMessage } from '@/lib/chatRoomCache';
+import {
+  enqueueChatMessage,
+  flushQueuedChatMessages,
+  getGroupSkipMediaSave,
+  queuedToChatMessage,
+  readQueuedChatMessages,
+  type QueuedChatMessage,
+} from '@/lib/chatOfflineQueue';
 
 const messageKey = (message: ChatMessage) => message.id;
 const messageType = (message: ChatMessage) => message.tipo;
@@ -106,6 +116,7 @@ export default function ChatRoomScreen() {
   const [activeDocument, setActiveDocument] = useState<{ url: string; fileName?: string; fileSize?: number; mimeType?: string } | null>(null);
   const [highlighted, setHighlighted] = useState<string | null>(null);
   const [notice, setNotice] = useState('');
+  const [skipMediaSave, setSkipMediaSave] = useState(false);
   const voice = useChatRecorder(setNotice, language);
   useFocusEffect(useCallback(() => () => { void voice.cancel(); }, [id]));
   const listRef = useRef<FlashListRef<ChatMessage>>(null);
@@ -124,7 +135,7 @@ export default function ChatRoomScreen() {
   const messagesRef = useRef(messages);
   useEffect(() => { messagesRef.current = messages; }, [messages]);
   const selected = messages.find((message) => message.id === selectedId) || null;
-  const feedExtra = useMemo(() => ({ selectedId, highlighted, pinnedIds: pins }), [selectedId, highlighted, pins]);
+  const feedExtra = useMemo(() => ({ selectedId, highlighted, pinnedIds: pins, skipMediaSave }), [selectedId, highlighted, pins, skipMediaSave]);
   const measureSelection = useCallback(() => {
     if (anchorFrame.current !== null || !selectedIdRef.current) return;
     anchorFrame.current = requestAnimationFrame(() => {
@@ -166,8 +177,11 @@ export default function ChatRoomScreen() {
     const messages = [...latest].reverse();
     if (details) await persistChatRoom(userId, { group: { ...details, ultimo_mensaje: latest[0] ?? null }, messages, pins: fixed }).catch(() => {});
     const local = details ? await loadChatRoom(userId, id, visibleCount.current) : null;
+    const queued = await readQueuedChatMessages(userId, id);
     if (activeRoom.current !== roomKey) return;
-    setMessages(local?.messages ?? messages); setPins(fixed);
+    const baseMsgs = local?.messages ?? messages;
+    const pendingMsgs = queued.map(queuedToChatMessage);
+    setMessages([...baseMsgs, ...pendingMsgs]); setPins(fixed);
     return { messages, pins: fixed };
   }, [id, userId, roomKey]);
 
@@ -203,11 +217,13 @@ export default function ChatRoomScreen() {
     sendSequence.current++; sendLock.current = false; setSending(false);
     visibleCount.current = 100;
     atHistoryStart.current = false;
-    void loadChatRoom(userId, id).then(local => {
+    void loadChatRoom(userId, id).then(async local => {
       if (!active) return;
       const cached = local ?? getCachedChatRoom(userId, id);
+      const queued = await readQueuedChatMessages(userId, id);
+      if (!active) return;
       setDataOwner(roomKey);
-      setLoading(!cached && !knownGroup); setGroup(cached?.group ?? knownGroup); setMessages(cached?.messages ?? []); setPins(cached?.pins ?? []); setText(''); setReplyTo(null); setSelectedId(null); setTools(null); setNotice(''); setMediaPanelOpen(false); setAttachMenuOpen(false); setActiveVideo(null); setPending([]);
+      setLoading(!cached && !knownGroup); setGroup(cached?.group ?? knownGroup); setMessages([...(cached?.messages ?? []), ...queued.map(queuedToChatMessage)]); setPins(cached?.pins ?? []); setText(''); setReplyTo(null); setSelectedId(null); setTools(null); setNotice(''); setMediaPanelOpen(false); setAttachMenuOpen(false); setActiveVideo(null); setPending([]);
       afterTabPaint(() => {
         if (!active) return;
         void Promise.all([getChatGroupDetails(id, userId), refresh()]).then(async ([details, data]) => {
@@ -218,7 +234,7 @@ export default function ChatRoomScreen() {
         }).catch(() => { if (active) setNotice(errorCopy.current); });
       });
     }).catch(() => { if (active) setNotice(errorCopy.current); }).finally(() => { if (active) setLoading(false); });
-    const channel = supabase.channel(`chat_mobile_${id}`)
+    const channel = supabase.channel(`chat_mobile_${id}_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`)
       .on('postgres_changes', { event: 'DELETE', schema: 'public', table: 'chat_mensajes' }, (payload) => {
         setReplyTo((prev) => prev?.id === payload.old.id ? null : prev);
         setSelectedId((prev) => prev === payload.old.id ? null : prev);
@@ -229,6 +245,29 @@ export default function ChatRoomScreen() {
     return () => { active = false; activeRoom.current = ''; sendSequence.current++; void supabase.removeChannel(channel); };
   }, [id, userId, roomKey, refresh]);
 
+
+  useFocusEffect(useCallback(() => {
+    if (!id) return;
+    void getGroupSkipMediaSave(id).then(setSkipMediaSave);
+  }, [id]));
+
+  useEffect(() => {
+    if (!userId || !id) return;
+    const flushNow = () => {
+      void flushQueuedChatMessages(userId, (localId, sent) => {
+        if (activeRoom.current !== roomKey) return;
+        setMessages((prev) => prev.map((m) => (m.id === localId ? { ...sent, reacciones: [] } : m)));
+        void refresh().catch(() => {});
+      });
+    };
+    const unsubscribe = NetInfo.addEventListener((state) => {
+      if (state.isConnected === true && state.isInternetReachable !== false) {
+        flushNow();
+      }
+    });
+    flushNow();
+    return () => unsubscribe();
+  }, [id, refresh, roomKey, userId]);
 
   useEffect(() => () => { if (highlightTimer.current) clearTimeout(highlightTimer.current); if (focusTimer.current) clearTimeout(focusTimer.current); }, []);
   const focusedRoom = useRef('');
@@ -361,7 +400,27 @@ export default function ChatRoomScreen() {
       requestAnimationFrame(() => { listRef.current?.scrollToEnd({ animated: true }); });
       void refresh().catch(fail);
       return true;
-    } catch { if (operation === sendSequence.current) setNotice(tipo === 'texto' ? c.sendFailed : c.failed); }
+    } catch {
+      if (operation !== sendSequence.current || activeRoom.current !== roomKey) return;
+      const queuedItem: QueuedChatMessage = {
+        localId: `pending-${randomUUID()}`,
+        grupo_id: id,
+        remitente_id: userId,
+        tipo,
+        contenido: content,
+        mediaUri,
+        mediaMeta,
+        reply_to_id: replyTo?.id || null,
+        reply: replyTo || null,
+        created_at: new Date().toISOString(),
+      };
+      await enqueueChatMessage(queuedItem);
+      setMessages((prev) => [...prev, queuedToChatMessage(queuedItem)]);
+      if (tipo === 'texto' && !overrideText) { setText(''); setSelection({ start: 0, end: 0 }); }
+      setReplyTo(null); setSelectedId(null);
+      requestAnimationFrame(() => { listRef.current?.scrollToEnd({ animated: true }); });
+      return true;
+    }
     finally { if (operation === sendSequence.current) { sendLock.current = false; setSending(false); } }
   }, [id, userId, text, textBlocked, replyTo, refresh, fail, c, notifyTyping]);
   /**
@@ -582,6 +641,7 @@ export default function ChatRoomScreen() {
           pinned={pinnedIds.has(item.id)}
           highlighted={highlighted === item.id}
           selected={selectedId === item.id}
+          skipMediaSave={skipMediaSave}
           onActions={selectMessage}
           onReply={reply}
           onReaction={reaction}

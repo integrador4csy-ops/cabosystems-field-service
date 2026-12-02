@@ -59,6 +59,7 @@ import {
   setChatGroupArchived,
 } from '@/lib/chatApi';
 import { updateSavedChatGroupMeta } from '@/lib/chatRoomCache';
+import { getGroupSkipMediaSave, setGroupSkipMediaSave } from '@/lib/chatOfflineQueue';
 import type { ChatGroup, ChatMember, ChatMessage, Profile, Project } from '@/types/database';
 import { getMyProjects } from '@/lib/api';
 import { getDocumentInfo } from '@/lib/chatDocumentTypes';
@@ -88,6 +89,12 @@ export default function GroupInfoScreen() {
   const [activeDoc, setActiveDoc] = useState<{ url: string; fileName?: string; fileSize?: number; mimeType?: string } | null>(null);
   const [activeVideo, setActiveVideo] = useState<{ url: string; title?: string } | null>(null);
   const [loading, setLoading] = useState(true);
+  const [skipMediaSave, setSkipMediaSave] = useState(false);
+
+  useEffect(() => {
+    if (!id) return;
+    void getGroupSkipMediaSave(id).then(setSkipMediaSave);
+  }, [id]);
 
   // Edición rápida de Admin
   const [editingInfo, setEditingInfo] = useState(false);
@@ -525,6 +532,29 @@ export default function GroupInfoScreen() {
                 <Switch
                   value={group?.solo_multimedia ?? false}
                   onValueChange={handleToggleSoloMultimedia}
+                  trackColor={{ false: 'rgba(52, 62, 72, 0.20)', true: Colors.primary }}
+                  thumbColor="#ffffff"
+                />
+              </View>
+            </View>
+          ) : null}
+
+          {activeSection === 'members' ? (
+            <View style={styles.settingCard}>
+              <View style={styles.switchRow}>
+                <View style={styles.switchInfo}>
+                  <View style={styles.switchTitleRow}>
+                    <Download size={16} color={Colors.primary} />
+                    <Text style={styles.switchTitle}>{tr("No guardar multimedia")}</Text>
+                  </View>
+                  <Text style={styles.switchSubtitle}>{tr("No descarga fotos en el teléfono; requerirá internet para verlas.")}</Text>
+                </View>
+                <Switch
+                  value={skipMediaSave}
+                  onValueChange={(next) => {
+                    setSkipMediaSave(next);
+                    if (id) void setGroupSkipMediaSave(id, next);
+                  }}
                   trackColor={{ false: 'rgba(52, 62, 72, 0.20)', true: Colors.primary }}
                   thumbColor="#ffffff"
                 />

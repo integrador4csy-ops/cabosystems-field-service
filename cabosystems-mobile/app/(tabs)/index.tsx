@@ -55,6 +55,7 @@ import { useAuth } from '@/lib/auth';
 import { useProjects } from '@/lib/projects';
 import { supabase } from '@/lib/supabase';
 import { getAccessibleTasks, getStaffProfiles, type TaskWithProject } from '@/lib/api';
+import { listOfflineTasks, syncAssignedTasksOffline } from '@/lib/assignedTaskOfflineStore';
 import {
   dateKey,
   parseDateKey,
@@ -707,10 +708,11 @@ export async function preloadMainTasks(userId: string): Promise<TaskWithProject[
     taskDataCache = nextData;
     taskDataFetchedAt = Date.now();
     void writeTasksDiskCache(nextData);
+    void syncAssignedTasksOffline(userId, tasks);
     return tasks;
   } catch (e) {
     console.warn('Preload main tasks error:', e);
-    return [];
+    return listOfflineTasks();
   }
 }
 
@@ -830,12 +832,20 @@ export default function DashboardScreen() {
           taskDataCache = { owner: profile.id, items: tsks };
           taskDataFetchedAt = Date.now();
           void writeTasksDiskCache(taskDataCache);
+          void syncAssignedTasksOffline(profile.id, tsks);
           setTaskData(taskDataCache);
           lastLoadTimeRef.current = taskDataFetchedAt;
         }
       } catch (e) {
-        console.error('Task load error:', e);
-        if (version === requestVersion.current) setError(tr('No se pudieron cargar las tareas'));
+        const offlineTasks = await listOfflineTasks();
+        if (offlineTasks.length > 0 && version === requestVersion.current) {
+          taskDataCache = { owner: profile.id, items: offlineTasks };
+          setTaskData(taskDataCache);
+          setError(null);
+        } else {
+          console.error('Task load error:', e);
+          if (version === requestVersion.current) setError(tr('No se pudieron cargar las tareas'));
+        }
       } finally {
         markMainReady();
         if (version === requestVersion.current) {

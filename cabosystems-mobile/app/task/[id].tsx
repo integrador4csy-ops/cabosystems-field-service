@@ -28,7 +28,8 @@ import {
 import { Colors, Spacing } from '@/constants/Theme';
 import { Button } from '@/components/ui';
 import { AssigneeAvatar } from '@/components/AssigneeAvatar';
-import { getTaskById, getTaskPermissions, updateTaskStatus, GENERAL_TASK_PROJECT_SENTINEL, type TaskDetail } from '@/lib/api';
+import { getTaskById, getTaskPermissions, getTaskProgressHistory, updateTaskStatus, GENERAL_TASK_PROJECT_SENTINEL, type TaskDetail } from '@/lib/api';
+import { readOfflineTaskBundle, removeOfflineTask, saveOfflineTaskBundle } from '@/lib/assignedTaskOfflineStore';
 import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/lib/auth';
 import { canUpdateTaskProgress } from '@/lib/taskAccess';
@@ -125,12 +126,26 @@ export default function TaskDetailScreen() {
     try {
       const data = await getTaskById(id);
       const permissions = await getTaskPermissions(id);
-      if (sequence === request.current) setTask({ ...data, permissions });
+      const fullTask = { ...data, permissions };
+      if (sequence === request.current) setTask(fullTask);
+      if (profile?.id) {
+        if (fullTask.asignado_a === profile.id && fullTask.estatus !== 'completada') {
+          void getTaskProgressHistory(id).then((progress) => saveOfflineTaskBundle(fullTask, progress)).catch(() => {});
+        } else {
+          void removeOfflineTask(id);
+        }
+      }
     } catch (e) {
       if (sequence === request.current) {
         if ((e as { code?: string })?.code === 'TASK_UNAVAILABLE') {
+          void removeOfflineTask(id);
           setTask(null);
           Alert.alert(tr('No se encontró la tarea'), tr('La tarea fue eliminada o no tienes acceso para verla.'), [{ text: 'OK', onPress: () => router.back() }]);
+          return;
+        }
+        const offline = await readOfflineTaskBundle(id);
+        if (offline && sequence === request.current) {
+          setTask(offline.task);
           return;
         }
         console.error('Task load error:', e);

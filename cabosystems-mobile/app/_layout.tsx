@@ -160,7 +160,11 @@ function RootLayoutNav({ fontsLoaded }: { fontsLoaded: boolean }) {
     }
   }, [session, loading, fontsLoaded, segments, rootNavigationState?.key, router]);
 
+  const inAuthGroup = segments[0] === '(auth)';
+  const isResettingPassword = segments[1] === 'reset-password';
+
   if (loading || !fontsLoaded) return null;
+  if (session && !isResettingPassword && (inAuthGroup || segments[0] === 'pending')) return null;
 
   return (
     <>
