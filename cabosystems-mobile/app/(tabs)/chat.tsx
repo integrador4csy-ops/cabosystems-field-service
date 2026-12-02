@@ -431,7 +431,7 @@ export default function ChatTabScreen() {
       reloadTimer = setTimeout(() => { void loadGroups(); }, 350);
     };
     const channel = supabase
-      .channel(`mobile_chat_groups_sync_${profile.id}`)
+      .channel(`mobile_chat_groups_sync_${profile.id}_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`)
       .on(
         'postgres_changes',
         { event: 'INSERT', schema: 'public', table: 'chat_mensajes' },
