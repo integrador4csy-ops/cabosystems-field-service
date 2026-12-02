@@ -146,6 +146,37 @@ export function locateOnPolyline(point: LatLngPoint, polyline: LatLngPoint[]) {
   };
 }
 
+export function advanceAlongPolyline(
+  origin: LatLngPoint,
+  polyline: LatLngPoint[],
+  metersToAdvance: number
+): LatLngPoint | null {
+  if (polyline.length < 2 || metersToAdvance <= 0) return null;
+  const loc = locateOnPolyline(origin, polyline);
+  if (loc.distanceMeters > 80) return null;
+
+  let remaining = Math.min(metersToAdvance, 140);
+  let curr = loc.snapped;
+  for (let i = loc.segmentIndex + 1; i < polyline.length; i += 1) {
+    const next = polyline[i];
+    const segLen = haversineDistanceMeters(curr, next);
+    if (segLen <= 0.5) {
+      curr = next;
+      continue;
+    }
+    if (remaining <= segLen) {
+      const frac = remaining / segLen;
+      return {
+        lat: curr.lat + (next.lat - curr.lat) * frac,
+        lng: curr.lng + (next.lng - curr.lng) * frac,
+      };
+    }
+    remaining -= segLen;
+    curr = next;
+  }
+  return polyline[polyline.length - 1];
+}
+
 export function shouldRecomputeRoute(
   existing: PredictedRoute | undefined,
   origin: LatLngPoint,

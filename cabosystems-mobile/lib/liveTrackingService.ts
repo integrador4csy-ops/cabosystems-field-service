@@ -623,7 +623,7 @@ export async function startLiveTracking(userId: string): Promise<boolean> {
     activeLocationSubscription = await Location.watchPositionAsync(
       {
         accuracy: Location.Accuracy.High,
-        timeInterval: 5000, // Cadencia continua adaptativa
+        timeInterval: 3000, // Cadencia continua adaptativa en vivo
         distanceInterval: 5,
       },
       async (newLocation) => {
@@ -653,14 +653,14 @@ export async function startLiveTracking(userId: string): Promise<boolean> {
         const elapsedMs = now - lastSentTimestamp;
 
         // Estrategia adaptativa balanceada para tiempo real sin saturar Postgres/Realtime:
-        // 1. Conduciendo (> 12 km/h): cada 5 segundos o cada 15 metros
+        // 1. Conduciendo (> 12 km/h): cada 3 segundos o cada 10 metros
         // 2. Caminando a pie (2.5 a 12 km/h): cada 10 segundos o cada 10 metros
         // 3. En reposo / escritorio / detenido (<= 2.5 km/h): cada 60 segundos o si se mueve >= 10 metros
         const isDriving = rawSpeed > 12;
         const isWalking = rawSpeed >= 2.5 && rawSpeed <= 12;
 
         if (isDriving) {
-          if (elapsedMs >= 5000 || distanceDelta >= 15) {
+          if (elapsedMs >= 3000 || distanceDelta >= 10) {
             transmitLocation(userId, newLocation, rawSpeed);
           }
         } else if (isWalking) {

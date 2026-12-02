@@ -6,6 +6,7 @@ import { createLife360MarkerElement, createHoverCardElement, getLife360MarkerSig
 import { detectPlace, formatDwellTime } from '../lib/places';
 import { loadGoogleMaps } from '../lib/googleMapsLoader';
 import {
+  advanceAlongPolyline,
   estimateRemainingEtaSeconds,
   fetchWorkerActiveDestinations,
   formatEtaLabel,
@@ -14,10 +15,11 @@ import {
   predictRouteToDestination,
   projectKinematicPosition,
   shouldRecomputeRoute,
+  type LatLngPoint,
   type PredictedRoute,
   type WorkerDestination,
 } from '../lib/trajectoryRouting';
-import { MapPinned, Navigation, RotateCw, Route, ZoomIn, ZoomOut } from 'lucide-react';
+import { LocateFixed, MapPinned, Navigation, RotateCw, Route, ZoomIn, ZoomOut } from 'lucide-react';
 
 interface LiveMapProps {
   workers: LiveWorker[];
@@ -101,13 +103,18 @@ export const LiveMap: React.FC<LiveMapProps> = ({
   const markersRef = useRef<Map<string, MarkerAnimationState>>(new Map());
   const infoWindowRef = useRef<google.maps.InfoWindow | null>(null);
   const selectedWorkerIdRef = useRef(selectedWorkerId);
-  const dwellTimesRef = useRef<Record<string, number>>({});
+  const dwellTrackerRef = useRef<Record<string, { lat: number; lng: number; startedAt: number }>>({});
   const hasCenteredOnceRef = useRef(false);
   const predictedPolylineRef = useRef<google.maps.Polyline | null>(null);
   const destinationMarkerRef = useRef<google.maps.marker.AdvancedMarkerElement | null>(null);
   const routeCacheRef = useRef<Record<string, PredictedRoute>>({});
+  const activeRouteCoordsRef = useRef<{ workerId: string; coords: LatLngPoint[] } | null>(null);
   const [mapReady, setMapReady] = useState(false);
   const [mapError, setMapError] = useState('');
+  const [followSelected, setFollowSelected] = useState(true);
+  const followSelectedRef = useRef(true);
+  followSelectedRef.current = followSelected;
+  const [nowTs, setNowTs] = useState(() => Date.now());
   const [destinations, setDestinations] = useState<Record<string, WorkerDestination>>({});
   const [selectedPrediction, setSelectedPrediction] = useState<{
     workerId: string;
@@ -153,6 +160,7 @@ export const LiveMap: React.FC<LiveMapProps> = ({
         });
         mapInstanceRef.current = map;
         infoWindowRef.current = new google.maps.InfoWindow({ disableAutoPan: true });
+        map.addListener('dragstart', () => setFollowSelected(false));
         resizeObserver = new ResizeObserver(() => google.maps.event.trigger(map, 'resize'));
         resizeObserver.observe(mapContainerRef.current);
         setMapError('');
@@ -218,24 +226,40 @@ export const LiveMap: React.FC<LiveMapProps> = ({
       if (elapsed <= state.duration) {
         const progress = Math.min(elapsed / state.duration, 1);
         const ease = 1 - Math.pow(1 - progress, 3);
-        state.marker.position = {
+        const nextPos = {
           lat: state.fromLat + (state.toLat - state.fromLat) * ease,
           lng: state.fromLng + (state.toLng - state.fromLng) * ease,
         };
+        state.marker.position = nextPos;
+        if (selectedWorkerIdRef.current === userId && followSelectedRef.current) {
+          mapInstanceRef.current?.setCenter(nextPos);
+        }
         state.animFrameId = requestAnimationFrame(step);
         return;
       }
 
       if (canProjectForward && elapsed <= state.duration + maxProjectionMs) {
         const postSec = (elapsed - state.duration) / 1000;
-        const projected = projectKinematicPosition(
-          state.toLat,
-          state.toLng,
-          state.speedKmH,
-          state.currentHeading,
-          postSec
-        );
+        const activeRoute = activeRouteCoordsRef.current;
+        const speedMps = (state.speedKmH || 0) / 3.6;
+        const effectiveMeters = speedMps * (Math.min(postSec, 5) + Math.max(0, Math.min(postSec - 5, 5)) * 0.45);
+        const roadProjected =
+          activeRoute && activeRoute.workerId === userId && activeRoute.coords.length >= 2
+            ? advanceAlongPolyline({ lat: state.toLat, lng: state.toLng }, activeRoute.coords, effectiveMeters)
+            : null;
+        const projected =
+          roadProjected ||
+          projectKinematicPosition(
+            state.toLat,
+            state.toLng,
+            state.speedKmH,
+            state.currentHeading,
+            postSec
+          );
         state.marker.position = projected;
+        if (selectedWorkerIdRef.current === userId && followSelectedRef.current) {
+          mapInstanceRef.current?.setCenter(projected);
+        }
         state.animFrameId = requestAnimationFrame(step);
       }
     };
@@ -262,10 +286,14 @@ export const LiveMap: React.FC<LiveMapProps> = ({
       if (!Number.isFinite(targetLat) || !Number.isFinite(targetLng)) continue;
       const detectedPlace = detectPlace(targetLat, targetLng);
 
-      if (!dwellTimesRef.current[id]) {
-        dwellTimesRef.current[id] = new Date(worker.location.updated_at).getTime() - 45 * 60 * 1000;
+      const prevDwell = dwellTrackerRef.current[id];
+      const updatedAtMs = new Date(worker.location.updated_at).getTime();
+      const validUpdatedAt = Number.isFinite(updatedAtMs) ? updatedAtMs : Date.now();
+      if (!prevDwell || haversineDistanceMeters({ lat: prevDwell.lat, lng: prevDwell.lng }, { lat: targetLat, lng: targetLng }) > 50) {
+        dwellTrackerRef.current[id] = { lat: targetLat, lng: targetLng, startedAt: validUpdatedAt };
       }
-      const dwellText = formatDwellTime(dwellTimesRef.current[id]);
+      const dwellStartedAt = dwellTrackerRef.current[id].startedAt;
+      const dwellText = formatDwellTime(dwellStartedAt);
       const existingState = markersRef.current.get(id);
       let currentHeading = worker.location.rumbo;
       if (existingState && (existingState.toLat !== targetLat || existingState.toLng !== targetLng)) {
@@ -277,7 +305,6 @@ export const LiveMap: React.FC<LiveMapProps> = ({
       } else if (existingState?.currentHeading !== undefined) currentHeading = existingState.currentHeading;
 
       const markerSignature = getLife360MarkerSignature(worker, currentHeading, detectedPlace?.name, dwellText, language);
-      const dwellStartedAt = dwellTimesRef.current[id];
       const placeName = detectedPlace?.name;
       const buildHoverCard = () => createHoverCardElement(worker, placeName, dwellStartedAt, language);
 
@@ -361,6 +388,14 @@ export const LiveMap: React.FC<LiveMapProps> = ({
   }, [animateMarker, language, mapReady, onSelectWorker, t, workers]);
 
   useEffect(() => {
+    if (!selectedWorkerId) return;
+    setFollowSelected(true);
+    setNowTs(Date.now());
+    const timer = window.setInterval(() => setNowTs(Date.now()), 5000);
+    return () => window.clearInterval(timer);
+  }, [selectedWorkerId]);
+
+  useEffect(() => {
     const map = mapInstanceRef.current;
     if (!mapReady || !selectedWorkerId || !map) return;
     const worker = workers.find((item) => item.profile.id === selectedWorkerId);
@@ -382,6 +417,7 @@ export const LiveMap: React.FC<LiveMapProps> = ({
 
     if (!mapReady || !map || !selectedWorkerId) {
       clearPredictionOverlays();
+      activeRouteCoordsRef.current = null;
       setSelectedPrediction(null);
       return;
     }
@@ -390,6 +426,7 @@ export const LiveMap: React.FC<LiveMapProps> = ({
     const dest = worker ? destinations[worker.profile.id] : undefined;
     if (!worker || !dest) {
       clearPredictionOverlays();
+      activeRouteCoordsRef.current = null;
       setSelectedPrediction(null);
       return;
     }
@@ -398,6 +435,7 @@ export const LiveMap: React.FC<LiveMapProps> = ({
     const directDistance = haversineDistanceMeters(origin, { lat: dest.lat, lng: dest.lng });
     if (directDistance <= 120) {
       clearPredictionOverlays();
+      activeRouteCoordsRef.current = null;
       setSelectedPrediction(null);
       return;
     }
@@ -405,6 +443,7 @@ export const LiveMap: React.FC<LiveMapProps> = ({
     let cancelled = false;
     const renderPrediction = (route: PredictedRoute) => {
       if (cancelled || mapInstanceRef.current !== map) return;
+      activeRouteCoordsRef.current = { workerId: worker.profile.id, coords: route.coordinates };
       const loc = locateOnPolyline(origin, route.coordinates);
       const remainingMeters = Math.max(loc.remainingMeters, Math.round(directDistance * 0.8));
       const etaSeconds = estimateRemainingEtaSeconds(
@@ -490,6 +529,17 @@ export const LiveMap: React.FC<LiveMapProps> = ({
   };
 
   const selectedWorker = workers.find((worker) => worker.profile.id === selectedWorkerId);
+  const signalAgeSec = selectedWorker
+    ? Math.max(0, Math.round((nowTs - new Date(selectedWorker.location.updated_at).getTime()) / 1000))
+    : null;
+  const isFreshLive = Boolean(selectedWorker && !selectedWorker.isOffline && signalAgeSec !== null && signalAgeSec <= 25);
+  const signalStatusText = !selectedWorker
+    ? ''
+    : selectedWorker.isOffline
+      ? t('Offline')
+      : signalAgeSec !== null && signalAgeSec < 60
+        ? t('En vivo · {value0}s', { value0: String(signalAgeSec) })
+        : t('Hace {value0} min', { value0: String(Math.max(1, Math.round((signalAgeSec || 60) / 60))) });
 
   return (
     <div className="map-wrapper relative h-full w-full">
@@ -509,12 +559,14 @@ export const LiveMap: React.FC<LiveMapProps> = ({
             {selectedWorker.profile.avatar_url ? <img src={selectedWorker.profile.avatar_url} alt="" className="h-full w-full rounded-xl object-cover" /> : (
               <span>{(selectedWorker.profile.nombre || selectedWorker.profile.full_name || 'CS').split(' ').filter(Boolean).map((part) => part[0]).join('').substring(0, 2).toUpperCase()}</span>
             )}
-            <span className={`absolute -bottom-0.5 -right-0.5 h-2.5 w-2.5 rounded-full border-2 border-white ${selectedWorker.isOffline ? 'bg-slate-400' : 'bg-emerald-500'}`} />
+            <span className={`absolute -bottom-0.5 -right-0.5 h-2.5 w-2.5 rounded-full border-2 border-white ${selectedWorker.isOffline ? 'bg-slate-400' : 'bg-emerald-500'}`}>
+              {isFreshLive ? <span className="absolute inset-0 rounded-full bg-emerald-400 animate-ping opacity-75" /> : null}
+            </span>
           </div>
           <div className="flex flex-col overflow-hidden min-w-0 pr-1">
             <span className="truncate text-xs font-bold text-[#343e48]">{selectedWorker.profile.nombre || selectedWorker.profile.full_name || t('Técnico')}</span>
             <div className="flex items-center gap-1.5 mt-0.5">
-              <span className={`rounded px-1.5 py-0.2 text-[9.5px] font-bold shrink-0 ${selectedWorker.isOffline ? 'bg-slate-100 text-slate-500' : 'bg-emerald-50 text-emerald-700 border border-emerald-200/60'}`}>{selectedWorker.isOffline ? t('Offline') : t('En vivo')}</span>
+              <span className={`rounded px-1.5 py-0.2 text-[9.5px] font-bold shrink-0 ${selectedWorker.isOffline ? 'bg-slate-100 text-slate-500' : isFreshLive ? 'bg-emerald-50 text-emerald-700 border border-emerald-200/60' : 'bg-amber-50 text-amber-700 border border-amber-200/60'}`}>{signalStatusText}</span>
               <span className="truncate text-[10.5px] text-slate-400">{selectedWorker.location.actividad === 'conduciendo' ? t('En ruta · {value0}', { value0: `${Math.round(selectedWorker.location.velocidad || 0)} km/h` }) : (selectedWorker.profile.rol?.replace(/_/g, ' ') || t('Técnico'))}</span>
             </div>
             {selectedPrediction && selectedPrediction.workerId === selectedWorker.profile.id ? (
@@ -536,6 +588,29 @@ export const LiveMap: React.FC<LiveMapProps> = ({
         <button type="button" onClick={() => mapInstanceRef.current?.setZoom((mapInstanceRef.current.getZoom() || 14) - 1)} aria-label={t('Alejar mapa')} title={t('Alejar mapa')} className="map-control-btn"><ZoomOut size={18} aria-hidden="true" /></button>
         <div className="control-divider" />
         <button type="button" onClick={handleCenterAll} aria-label={t('Centrar en la flota')} title={t('Centrar en la flota')} className="map-control-btn center-btn"><Navigation size={18} aria-hidden="true" /></button>
+        {selectedWorker ? (
+          <>
+            <div className="control-divider" />
+            <button
+              type="button"
+              onClick={() => {
+                setFollowSelected((prev) => {
+                  const next = !prev;
+                  if (next && mapInstanceRef.current) {
+                    mapInstanceRef.current.panTo({ lat: selectedWorker.location.latitud, lng: selectedWorker.location.longitud });
+                    if ((mapInstanceRef.current.getZoom() || 14) < 16) mapInstanceRef.current.setZoom(16);
+                  }
+                  return next;
+                });
+              }}
+              aria-label={followSelected ? t('Siguiendo en vivo') : t('Seguir en vivo')}
+              title={followSelected ? t('Siguiendo en vivo') : t('Seguir en vivo')}
+              className={`map-control-btn ${followSelected ? 'text-[#f78c26]' : ''}`}
+            >
+              <LocateFixed size={18} aria-hidden="true" />
+            </button>
+          </>
+        ) : null}
         {onRefresh ? <><div className="control-divider" /><button type="button" onClick={onRefresh} disabled={isRefreshing} aria-label={t('Forzar actualización de radar ahora')} title={t('Forzar actualización de radar ahora')} className="map-control-btn"><RotateCw size={17} aria-hidden="true" className={isRefreshing ? 'animate-spin text-[#f78c26]' : ''} /></button></> : null}
       </div>
     </div>
