@@ -11,6 +11,7 @@ import { useLanguage } from '@/lib/i18n';
 import { supabase } from '@/lib/supabase';
 import {
   alignTimestampsToSnappedPath,
+  estimatePlaybackDurationMs,
   interpolateAlongTimedPath,
   snapPathToRoads,
 } from '@/lib/trajectoryRouting';
@@ -142,11 +143,16 @@ export function MobileRouteHistory({ searchQuery, overlayTop }: Props) {
     }
   }, [day, selectedId]);
 
+  const timedPoints = useMemo(
+    () => points.map((p) => ({ lat: p.latitude, lng: p.longitude, time: p.time })),
+    [points]
+  );
+
   useEffect(() => { void loadHistory(); }, [loadHistory]);
   useEffect(() => {
     if (!playing || points.length < 2) return;
     const maxProgress = points.length - 1;
-    const baseDurationMs = Math.min(120_000, Math.max(25_000, rawPoints.length * 1_400));
+    const baseDurationMs = estimatePlaybackDurationMs(timedPoints);
     const totalDurationMs = baseDurationMs / playbackSpeed;
     const stepMs = 60;
     const delta = (maxProgress / totalDurationMs) * stepMs;
@@ -161,7 +167,7 @@ export function MobileRouteHistory({ searchQuery, overlayTop }: Props) {
       });
     }, stepMs);
     return () => clearInterval(timer);
-  }, [playbackSpeed, playing, points.length, rawPoints.length]);
+  }, [playbackSpeed, playing, points.length, timedPoints]);
   useEffect(() => {
     if (!mapReady || !points.length) return;
     const unique = points.filter((point, index) => index === 0 || point.latitude !== points[index - 1].latitude || point.longitude !== points[index - 1].longitude);
@@ -180,10 +186,6 @@ export function MobileRouteHistory({ searchQuery, overlayTop }: Props) {
   const moveDay = (offset: number) => {
     const next = new Date(`${day}T12:00:00`); next.setDate(next.getDate() + offset); setDay(dateKey(next));
   };
-  const timedPoints = useMemo(
-    () => points.map((p) => ({ lat: p.latitude, lng: p.longitude, time: p.time })),
-    [points]
-  );
   const playbackState = useMemo(
     () => interpolateAlongTimedPath(timedPoints, progress),
     [progress, timedPoints]

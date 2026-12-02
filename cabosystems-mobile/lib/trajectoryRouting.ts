@@ -181,6 +181,24 @@ export function formatEtaLabel(seconds: number): string {
   return m > 0 ? `~${h} h ${m} min` : `~${h} h`;
 }
 
+export function estimatePlaybackDurationMs(points: TimedLatLngPoint[]): number {
+  if (points.length < 2) return 8_000;
+  let totalDist = 0;
+  let movingTimeMs = 0;
+  for (let i = 1; i < points.length; i += 1) {
+    const dist = haversineDistanceMeters(points[i - 1], points[i]);
+    const dt = Math.max(0, points[i].time - points[i - 1].time);
+    totalDist += dist;
+    if (dist >= 5 && dt <= 15 * 60 * 1000) {
+      movingTimeMs += dt;
+    }
+  }
+  const distanceDrivenMs = totalDist * 4.5;
+  const timeDrivenMs = movingTimeMs / 45;
+  const blended = Math.round((distanceDrivenMs + timeDrivenMs) / 2);
+  return Math.min(110_000, Math.max(8_000, blended));
+}
+
 export function interpolateAlongTimedPath(
   points: TimedLatLngPoint[],
   progress: number
