@@ -16,7 +16,7 @@ import {
   snapPathToRoads,
 } from '@/lib/trajectoryRouting';
 
-type HistoryPoint = LatLng & { time: number; accuracy: number; speed: number };
+type HistoryPoint = LatLng & { time: number; accuracy: number; speed: number; actividad?: string | null };
 
 interface Props { searchQuery: string; overlayTop: number }
 
@@ -48,6 +48,7 @@ function stabilize(rows: any[]): HistoryPoint[] {
       latitude: Number(row.latitud), longitude: Number(row.longitud),
       time: new Date(row.created_at).getTime(), accuracy: Math.min(Math.max(Number(row.precision) || 25, 5), 150),
       speed: Math.max(0, Number(row.velocidad) || 0),
+      actividad: row.actividad ?? null,
     };
     if (!Number.isFinite(point.latitude) || !Number.isFinite(point.longitude) || !Number.isFinite(point.time)) continue;
     if (!anchor) { anchor = point; result.push(point); continue; }
@@ -119,7 +120,7 @@ export function MobileRouteHistory({ searchQuery, overlayTop }: Props) {
     setLoading(true); setPlaying(false); setProgress(0); setSnappedPoints(null);
     const start = new Date(`${day}T00:00:00`);
     const end = new Date(`${day}T23:59:59.999`);
-    const { data } = await supabase.from('historial_ubicaciones').select('latitud,longitud,precision,velocidad,created_at')
+    const { data } = await supabase.from('historial_ubicaciones').select('latitud,longitud,precision,velocidad,actividad,created_at')
       .eq('usuario_id', selectedId).gte('created_at', start.toISOString()).lte('created_at', end.toISOString()).order('created_at');
     const stabilized = stabilize(data || []);
     setRawPoints(stabilized);
@@ -144,7 +145,7 @@ export function MobileRouteHistory({ searchQuery, overlayTop }: Props) {
   }, [day, selectedId]);
 
   const timedPoints = useMemo(
-    () => points.map((p) => ({ lat: p.latitude, lng: p.longitude, time: p.time })),
+    () => points.map((p) => ({ lat: p.latitude, lng: p.longitude, time: p.time, speedKmH: p.speed, actividad: p.actividad })),
     [points]
   );
 

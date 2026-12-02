@@ -286,7 +286,8 @@ export const LocationHistoryMap: React.FC<LocationHistoryMapProps> = ({
 
     const { point, trail } = interpolateAlongTimedPath(activeTimelinePath, playbackProgress);
     marker.position = { lat: point.lat, lng: point.lng };
-    marker.title = `${t('Ubicación registrada')} · ${formatTimeOfDay(point.time)}`;
+    const speedText = typeof point.speedKmH === 'number' ? ` · ${Math.round(point.speedKmH)} km/h` : '';
+    marker.title = `${t('Ubicación registrada')} · ${formatTimeOfDay(point.time)}${speedText}`;
 
     if (isPlaying && followPlayback) {
       const currentZoom = map.getZoom() || 13;

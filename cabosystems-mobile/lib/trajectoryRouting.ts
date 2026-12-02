@@ -7,6 +7,8 @@ export interface LatLngPoint {
 
 export interface TimedLatLngPoint extends LatLngPoint {
   time: number;
+  speedKmH?: number;
+  actividad?: string | null;
 }
 
 export interface PredictedRoute {
@@ -234,11 +236,17 @@ export function computeAdaptivePlaybackProgress(
   }
 
   let segPlaybackMs: number;
-  if (segDist < 10) {
+  const avgSegSpeed = ((a.speedKmH || 0) + (b.speedKmH || 0)) / 2;
+  const isStationary = segDist < 10 || a.actividad === 'detenido' && b.actividad === 'detenido' && avgSegSpeed < 2;
+  if (isStationary) {
     segPlaybackMs = Math.min(2_200, Math.max(400, (segTime / 3_600_000) * 350));
   } else {
     const totalMovingMs = estimatePlaybackDurationMs(points);
-    segPlaybackMs = Math.max(120, totalMovingDist > 1 ? totalMovingMs * (segDist / totalMovingDist) : totalMovingMs);
+    const derivedSpeed = segTime > 0 ? (segDist / (segTime / 3_600_000)) : 35;
+    const effectiveSpeed = avgSegSpeed > 1 ? avgSegSpeed : derivedSpeed;
+    const speedFactor = Math.max(0.55, Math.min(2.2, effectiveSpeed / 40));
+    const baseSegMs = totalMovingDist > 1 ? totalMovingMs * (segDist / totalMovingDist) : totalMovingMs;
+    segPlaybackMs = Math.max(120, baseSegMs / speedFactor);
   }
 
   const dtTime = (segTime / segPlaybackMs) * dtFrameMs * speed;
@@ -302,6 +310,8 @@ export function interpolateAlongTimedPath(
     lat: a.lat + (b.lat - a.lat) * frac,
     lng: a.lng + (b.lng - a.lng) * frac,
     time: Math.round(targetTime),
+    speedKmH: Math.round(((a.speedKmH || 0) + ((b.speedKmH || 0) - (a.speedKmH || 0)) * frac) * 10) / 10,
+    actividad: frac < 0.5 ? (a.actividad ?? b.actividad ?? null) : (b.actividad ?? a.actividad ?? null),
   };
   const trail = points.slice(0, idx + 1).map(({ lat, lng }) => ({ lat, lng }));
   trail.push({ lat: interpolated.lat, lng: interpolated.lng });
@@ -451,7 +461,13 @@ export function alignTimestampsToSnappedPath(
   for (let i = 0; i < snapped.length; i += 1) {
     const pt = snapped[i];
     if (i === 0) {
-      aligned.push({ lat: pt.lat, lng: pt.lng, time: original[0].time });
+      aligned.push({
+        lat: pt.lat,
+        lng: pt.lng,
+        time: original[0].time,
+        speedKmH: original[0].speedKmH,
+        actividad: original[0].actividad,
+      });
       continue;
     }
 
@@ -468,7 +484,13 @@ export function alignTimestampsToSnappedPath(
     cursor = bestIdx;
     const prevTime = aligned[aligned.length - 1].time;
     const matchedTime = Math.max(prevTime, original[bestIdx].time);
-    aligned.push({ lat: pt.lat, lng: pt.lng, time: matchedTime });
+    aligned.push({
+      lat: pt.lat,
+      lng: pt.lng,
+      time: matchedTime,
+      speedKmH: original[bestIdx].speedKmH,
+      actividad: original[bestIdx].actividad,
+    });
   }
 
   const lastOrig = original[original.length - 1];
@@ -478,6 +500,8 @@ export function alignTimestampsToSnappedPath(
       lat: lastAligned.lat,
       lng: lastAligned.lng,
       time: lastOrig.time,
+      speedKmH: 0,
+      actividad: 'detenido',
     });
   }
 

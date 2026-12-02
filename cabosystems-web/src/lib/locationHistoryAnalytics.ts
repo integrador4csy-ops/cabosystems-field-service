@@ -54,6 +54,8 @@ export interface TimedHistoryPoint {
   lat: number;
   lng: number;
   time: number;
+  speedKmH?: number;
+  actividad?: string | null;
 }
 
 export type HistoryTimelineEvent = HistoryStop | HistoryMovement;
@@ -236,12 +238,16 @@ export function analyzeLocationHistory(
   const timelinePath: TimedHistoryPoint[] = [];
   for (const point of stabilized) {
     const previous = timelinePath[timelinePath.length - 1];
+    const speedKmH = Math.max(0, Number(point.velocidad) || 0);
+    const actividad = point.actividad ?? null;
     if (!previous || previous.lat !== point.latitud || previous.lng !== point.longitud) {
-      timelinePath.push({ lat: point.latitud, lng: point.longitud, time: point.time });
+      timelinePath.push({ lat: point.latitud, lng: point.longitud, time: point.time, speedKmH, actividad });
     } else if (timelinePath.length === 1 || timelinePath[timelinePath.length - 2].lat !== point.latitud || timelinePath[timelinePath.length - 2].lng !== point.longitud) {
-      timelinePath.push({ lat: point.latitud, lng: point.longitud, time: point.time });
+      timelinePath.push({ lat: point.latitud, lng: point.longitud, time: point.time, speedKmH, actividad });
     } else {
       previous.time = point.time;
+      previous.speedKmH = speedKmH;
+      previous.actividad = actividad;
     }
   }
   const fullPath: [number, number][] = [];
