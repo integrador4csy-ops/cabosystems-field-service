@@ -87,6 +87,7 @@ export function MobileRouteHistory({ searchQuery, overlayTop }: Props) {
   const [playbackSpeed, setPlaybackSpeed] = useState<0.5 | 1 | 2 | 4>(1);
   const [followPlayback, setFollowPlayback] = useState(true);
   const lastCameraFollowAt = useRef(0);
+  const lastPausedStopIdRef = useRef<string | null>(null);
 
   const points = useMemo(
     () => (useRoadSnap && snappedPoints && snappedPoints.length >= 2 ? snappedPoints : rawPoints),
@@ -154,14 +155,82 @@ export function MobileRouteHistory({ searchQuery, overlayTop }: Props) {
     [points]
   );
 
+  const timelineMeta = useMemo(() => {
+    if (points.length < 2) return { segments: [] as Array<{ id: string; leftPct: number; widthPct: number; kind: 'move' | 'stop' | 'prolonged' }>, stops: [] as Array<{ id: string; startTime: number; endTime: number; pct: number; latitude: number; longitude: number }> };
+    const start = points[0].time;
+    const end = points[points.length - 1].time;
+    const span = Math.max(1, end - start);
+
+    const segments: Array<{ id: string; leftPct: number; widthPct: number; kind: 'move' | 'stop' | 'prolonged' }> = [];
+    const stops: Array<{ id: string; startTime: number; endTime: number; pct: number; latitude: number; longitude: number }> = [];
+
+    let segStartIdx = 0;
+    let segKind: 'move' | 'stop' = distanceMeters(points[0], points[1]) < 25 ? 'stop' : 'move';
+
+    const pushSeg = (fromIdx: number, toIdx: number, kind: 'move' | 'stop') => {
+      const sTime = points[fromIdx].time;
+      const eTime = points[toIdx].time;
+      const dur = eTime - sTime;
+      const resolvedKind = kind === 'stop' && dur >= 20 * 60_000 ? 'prolonged' : kind;
+      const leftPct = Math.max(0, Math.min(100, ((sTime - start) / span) * 100));
+      const rightPct = Math.max(leftPct, Math.min(100, ((eTime - start) / span) * 100));
+      segments.push({ id: `seg-${fromIdx}-${toIdx}`, leftPct, widthPct: Math.max(1.5, rightPct - leftPct), kind: resolvedKind });
+      if (kind === 'stop' && dur >= 3 * 60_000) {
+        stops.push({
+          id: `stop-${fromIdx}-${toIdx}`,
+          startTime: sTime,
+          endTime: eTime,
+          pct: leftPct,
+          latitude: points[fromIdx].latitude,
+          longitude: points[fromIdx].longitude,
+        });
+      }
+    };
+
+    for (let i = 1; i < points.length; i += 1) {
+      const stepKind: 'move' | 'stop' = distanceMeters(points[i - 1], points[i]) < 25 ? 'stop' : 'move';
+      if (stepKind !== segKind) {
+        pushSeg(segStartIdx, i - 1, segKind);
+        segStartIdx = i - 1;
+        segKind = stepKind;
+      }
+    }
+    pushSeg(segStartIdx, points.length - 1, segKind);
+
+    return { segments, stops };
+  }, [points]);
+
   useEffect(() => { void loadHistory(); }, [loadHistory]);
   useEffect(() => {
     if (!playing || points.length < 2) return;
     const maxProgress = points.length - 1;
+    const startTime = points[0].time;
+    const endTime = points[maxProgress].time;
+    const totalSpan = Math.max(1, endTime - startTime);
     const stepMs = 60;
     const timer = setInterval(() => {
       setProgress((current) => {
+        if (current === 0) lastPausedStopIdRef.current = null;
+        const prevTime = startTime + totalSpan * (current / maxProgress);
         const next = computeAdaptivePlaybackProgress(timedPoints, current, stepMs, playbackSpeed);
+        const nextTime = startTime + totalSpan * (next / maxProgress);
+
+        const hitStop = timelineMeta.stops.find(
+          (stop) =>
+            stop.startTime > startTime + 30_000 &&
+            prevTime < stop.startTime &&
+            nextTime >= stop.startTime &&
+            lastPausedStopIdRef.current !== stop.id
+        );
+        if (hitStop) {
+          lastPausedStopIdRef.current = hitStop.id;
+          setPlaying(false);
+          try {
+            mapRef.current?.animateCamera({ center: { latitude: hitStop.latitude, longitude: hitStop.longitude }, zoom: 16 }, { duration: 250 });
+          } catch {}
+          return Math.max(0, Math.min(maxProgress, ((hitStop.startTime - startTime) / totalSpan) * maxProgress));
+        }
+
         if (next >= maxProgress) {
           setPlaying(false);
           return maxProgress;
@@ -170,7 +239,7 @@ export function MobileRouteHistory({ searchQuery, overlayTop }: Props) {
       });
     }, stepMs);
     return () => clearInterval(timer);
-  }, [playbackSpeed, playing, points.length, timedPoints]);
+  }, [playbackSpeed, playing, points, timedPoints, timelineMeta.stops]);
   useEffect(() => {
     if (!mapReady || !points.length) return;
     const unique = points.filter((point, index) => index === 0 || point.latitude !== points[index - 1].latitude || point.longitude !== points[index - 1].longitude);
@@ -193,6 +262,14 @@ export function MobileRouteHistory({ searchQuery, overlayTop }: Props) {
     () => interpolateAlongTimedPath(timedPoints, progress),
     [progress, timedPoints]
   );
+  const speedRounded = Math.round(playbackState.point.speedKmH || 0);
+  const playbackStatusText =
+    playbackState.point.actividad === 'conduciendo' || speedRounded >= 12
+      ? `${en ? 'Driving' : 'Conduciendo'} · ${speedRounded} km/h`
+      : playbackState.point.actividad === 'caminando' || speedRounded >= 2.5
+        ? `${en ? 'Walking' : 'Caminando'} · ${speedRounded} km/h`
+        : en ? 'Stopped' : 'Detenido';
+  const playbackIsMoving = speedRounded >= 2.5 || playbackState.point.actividad === 'conduciendo' || playbackState.point.actividad === 'caminando';
   const currentLatLng: LatLng | null = points.length
     ? { latitude: playbackState.point.lat, longitude: playbackState.point.lng }
     : null;
@@ -334,10 +411,46 @@ export function MobileRouteHistory({ searchQuery, overlayTop }: Props) {
 
     {loading ? <View style={styles.empty}><ActivityIndicator color={Colors.primary} /></View> : !points.length ? <View style={styles.empty}><Route size={24} color={Colors.primary} /><Text style={styles.emptyTitle}>{en ? 'No route recorded' : 'Sin ruta registrada'}</Text><Text style={styles.emptyText}>{en ? 'Choose another technician or date.' : 'Selecciona otro técnico o fecha.'}</Text></View> : null}
 
-    {points.length ? <View style={[styles.playback, { bottom }]}>
-      <Pressable onPress={() => { if (progress >= points.length - 1) setProgress(0); setPlaying(value => { const next = !value; if (next) setFollowPlayback(true); return next; }); }} style={styles.playButton}>{playing ? <Pause size={16} color="#FFFFFF" /> : <Play size={16} color="#FFFFFF" />}</Pressable>
+    {points.length ? <View style={[styles.playbackWrap, { bottom }]}>
+      <View style={[styles.statusBadge, playbackIsMoving && styles.statusBadgeMoving]}>
+        <Text style={[styles.statusBadgeText, playbackIsMoving && styles.statusBadgeTextMoving]}>{playbackStatusText}</Text>
+      </View>
+      <View style={styles.playback}>
+      <Pressable onPress={() => { if (progress >= points.length - 1) { lastPausedStopIdRef.current = null; setProgress(0); } setPlaying(value => { const next = !value; if (next) setFollowPlayback(true); return next; }); }} style={styles.playButton}>{playing ? <Pause size={16} color="#FFFFFF" /> : <Play size={16} color="#FFFFFF" />}</Pressable>
       <Text style={styles.time} numberOfLines={1}>{formatTime(playbackState.point.time, en)}</Text>
-      <View style={styles.track}><View style={[styles.progress, { width: `${points.length < 2 ? 100 : (Math.min(progress, points.length - 1) / (points.length - 1)) * 100}%` }]} /></View>
+      <View style={styles.trackWrap}>
+        <View style={styles.track}>
+          {timelineMeta.segments.map((seg) => (
+            <View
+              key={seg.id}
+              style={[
+                styles.segment,
+                seg.kind === 'move' ? styles.segmentMove : seg.kind === 'prolonged' ? styles.segmentProlonged : styles.segmentStop,
+                { left: `${seg.leftPct}%`, width: `${seg.widthPct}%` },
+              ]}
+            />
+          ))}
+        </View>
+        {timelineMeta.stops.map((stop) => (
+          <Pressable
+            key={stop.id}
+            hitSlop={8}
+            onPress={() => {
+              setPlaying(false);
+              lastPausedStopIdRef.current = stop.id;
+              const startT = points[0].time;
+              const endT = points[points.length - 1].time;
+              const span = Math.max(1, endT - startT);
+              setProgress(((stop.startTime - startT) / span) * (points.length - 1));
+              try {
+                mapRef.current?.animateCamera({ center: { latitude: stop.latitude, longitude: stop.longitude }, zoom: 16 }, { duration: 250 });
+              } catch {}
+            }}
+            style={[styles.stopDot, { left: `${stop.pct}%` }]}
+          />
+        ))}
+        <View style={[styles.thumb, { left: `${points.length < 2 ? 100 : (Math.min(progress, points.length - 1) / (points.length - 1)) * 100}%` }]} />
+      </View>
       <Text style={styles.time} numberOfLines={1}>{formatTime(points[points.length - 1].time, en)}</Text>
       <Pressable
         accessibilityRole="button"
@@ -380,6 +493,7 @@ export function MobileRouteHistory({ searchQuery, overlayTop }: Props) {
           <Route size={12} color={useRoadSnap ? '#C2410C' : '#64748B'} />
         </Pressable>
       ) : null}
+    </View>
     </View> : null}
   </View>;
 }
@@ -419,11 +533,22 @@ const styles = StyleSheet.create({
   empty: { position: 'absolute', top: '42%', left: 40, right: 40, alignItems: 'center', gap: 6, borderRadius: 16, padding: 18, backgroundColor: 'rgba(255,255,255,0.94)' },
   emptyTitle: { fontFamily: 'Outfit_700Bold', fontSize: 14, color: '#1E293B' },
   emptyText: { fontFamily: 'Outfit_400Regular', fontSize: 12, color: '#64748B' },
-  playback: { position: 'absolute', left: 12, right: 12, minHeight: 48, flexDirection: 'row', alignItems: 'center', gap: 9, borderRadius: 13, paddingHorizontal: 7, backgroundColor: 'rgba(255,255,255,0.96)', elevation: 5 },
-  playButton: { width: 36, height: 36, alignItems: 'center', justifyContent: 'center', borderRadius: 10, backgroundColor: Colors.primary },
-  time: { minWidth: 54, fontFamily: 'Outfit_600SemiBold', fontSize: 10, color: '#475569', textAlign: 'center', flexShrink: 0 },
-  track: { flex: 1, height: 4, overflow: 'hidden', borderRadius: 2, backgroundColor: '#CBD5E1' },
-  progress: { height: '100%', borderRadius: 2, backgroundColor: Colors.primary },
+  playbackWrap: { position: 'absolute', left: 12, right: 12, gap: 6, alignItems: 'flex-start' },
+  statusBadge: { paddingHorizontal: 10, paddingVertical: 4, borderRadius: 999, backgroundColor: 'rgba(255,255,255,0.95)', borderWidth: 1, borderColor: '#E2E8F0', elevation: 3 },
+  statusBadgeMoving: { backgroundColor: '#FFF7ED', borderColor: '#FED7AA' },
+  statusBadgeText: { fontFamily: 'Outfit_600SemiBold', fontSize: 11, color: '#334155' },
+  statusBadgeTextMoving: { color: '#C2410C' },
+  playback: { width: '100%', minHeight: 50, flexDirection: 'row', alignItems: 'center', gap: 8, borderRadius: 999, paddingHorizontal: 8, backgroundColor: 'rgba(255,255,255,0.96)', elevation: 5 },
+  playButton: { width: 36, height: 36, alignItems: 'center', justifyContent: 'center', borderRadius: 18, backgroundColor: Colors.primary },
+  time: { minWidth: 50, fontFamily: 'Outfit_600SemiBold', fontSize: 10, color: '#475569', textAlign: 'center', flexShrink: 0 },
+  trackWrap: { flex: 1, height: 22, justifyContent: 'center', position: 'relative' },
+  track: { width: '100%', height: 7, overflow: 'hidden', borderRadius: 999, backgroundColor: '#E2E8F0', position: 'relative' },
+  segment: { position: 'absolute', top: 0, bottom: 0 },
+  segmentMove: { backgroundColor: Colors.primary },
+  segmentStop: { backgroundColor: '#CBD5E1' },
+  segmentProlonged: { backgroundColor: '#FDE68A' },
+  stopDot: { position: 'absolute', width: 10, height: 10, borderRadius: 5, backgroundColor: '#334155', borderWidth: 2, borderColor: '#FFFFFF', marginLeft: -5, zIndex: 3, elevation: 2 },
+  thumb: { position: 'absolute', width: 14, height: 14, borderRadius: 7, backgroundColor: Colors.primary, borderWidth: 2, borderColor: '#FFFFFF', marginLeft: -7, zIndex: 4, elevation: 3 },
   snapChip: { width: 32, height: 32, borderRadius: 9, borderWidth: 1, borderColor: '#E2E8F0', backgroundColor: '#F8FAFC', alignItems: 'center', justifyContent: 'center' },
   snapChipActive: { borderColor: '#FED7AA', backgroundColor: '#FFF7ED' },
   speedChip: { minWidth: 36, height: 30, paddingHorizontal: 6, borderRadius: 8, borderWidth: 1, borderColor: '#E2E8F0', backgroundColor: '#F8FAFC', alignItems: 'center', justifyContent: 'center' },
