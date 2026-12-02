@@ -77,6 +77,16 @@ function historyBounds(path: [number, number][]) {
   return bounds;
 }
 
+function historyFitPadding(): google.maps.Padding {
+  const hasDesktopFloatingPanel = typeof window !== 'undefined' && window.innerWidth >= 1024;
+  return {
+    top: 56,
+    right: 56,
+    bottom: 84,
+    left: hasDesktopFloatingPanel ? 390 : 48,
+  };
+}
+
 export const LocationHistoryMap: React.FC<LocationHistoryMapProps> = ({
   fullPath,
   timelinePath,
@@ -220,7 +230,7 @@ export const LocationHistoryMap: React.FC<LocationHistoryMapProps> = ({
     infoWindowRef.current?.close();
 
     if (activeFullPath.length > 1) {
-      map.fitBounds(historyBounds(activeFullPath), 50);
+      map.fitBounds(historyBounds(activeFullPath), historyFitPadding());
     } else if (activeFullPath.length === 1) {
       map.setCenter({ lat: activeFullPath[0][0], lng: activeFullPath[0][1] });
       map.setZoom(16);
@@ -350,7 +360,7 @@ export const LocationHistoryMap: React.FC<LocationHistoryMapProps> = ({
       geodesic: true,
     });
     highlightPolylineRef.current = highlightLine;
-    map.fitBounds(historyBounds(movement.path), 60);
+    map.fitBounds(historyBounds(movement.path), historyFitPadding());
 
     let cancelled = false;
     if (useRoadSnap && rawCoords.length >= 2) {
@@ -367,7 +377,7 @@ export const LocationHistoryMap: React.FC<LocationHistoryMapProps> = ({
 
   const handleFitAll = () => {
     if (!mapInstanceRef.current || !activeFullPath.length) return;
-    mapInstanceRef.current.fitBounds(historyBounds(activeFullPath), 50);
+    mapInstanceRef.current.fitBounds(historyBounds(activeFullPath), historyFitPadding());
   };
 
   const currentPlaybackPoint = useMemo(

@@ -6,10 +6,11 @@ import {
   AlertTriangle,
   Battery,
   Building2,
+  Car,
   Clock3,
+  Footprints,
   Home,
   MapPin,
-  Navigation,
   Store,
 } from 'lucide-react';
 
@@ -46,6 +47,10 @@ export const LocationTimeline: React.FC<LocationTimelineProps> = ({
     return { icon: MapPin, text: t('Parada'), tone: 'regular' };
   };
 
+  const firstStart = events[0].startTime;
+  const lastEnd = events[events.length - 1].endTime;
+  const totalDaySpan = Math.max(1, lastEnd - firstStart);
+
   return (
     <div className="location-timeline">
       {isLoadingPlaces && (
@@ -55,6 +60,33 @@ export const LocationTimeline: React.FC<LocationTimelineProps> = ({
         </div>
       )}
 
+      <div className="location-timeline-daybar-wrap" aria-label={t('Resumen visual del día')}>
+        <div className="location-timeline-daybar">
+          {events.map((ev) => {
+            const pct = Math.max(2, ((ev.endTime - ev.startTime) / totalDaySpan) * 100);
+            const isMove = ev.type === 'movement';
+            const isProlonged = ev.type === 'stop' && (ev as HistoryStop).isProlonged;
+            const title = isMove
+              ? `${formatTimeOfDay(ev.startTime)}–${formatTimeOfDay(ev.endTime)} · ${t('Traslado')} (${formatDurationMs(ev.durationMs)})`
+              : `${formatTimeOfDay(ev.startTime)}–${formatTimeOfDay(ev.endTime)} · ${(ev as HistoryStop).placeName || t('Parada')} (${formatDurationMs(ev.durationMs)})`;
+            return (
+              <button
+                key={`bar-${ev.id}`}
+                type="button"
+                title={title}
+                onClick={() => onSelectEvent(ev)}
+                style={{ width: `${pct}%` }}
+                className={`location-timeline-daybar-seg ${isMove ? 'is-move' : isProlonged ? 'is-prolonged' : 'is-stop'} ${selectedEventId === ev.id ? 'is-selected' : ''}`}
+              />
+            );
+          })}
+        </div>
+        <div className="location-timeline-daybar-times">
+          <span>{formatTimeOfDay(firstStart)}</span>
+          <span>{formatTimeOfDay(lastEnd)}</span>
+        </div>
+      </div>
+
       <ol>
         {events.map((event, index) => {
           const selected = selectedEventId === event.id;
@@ -62,21 +94,21 @@ export const LocationTimeline: React.FC<LocationTimelineProps> = ({
 
           if (event.type === 'movement') {
             const movement = event as HistoryMovement;
+            const isDriving = movement.avgSpeedKmH >= 12 || movement.maxSpeedKmH >= 15;
+            const MoveIcon = isDriving ? Car : Footprints;
             return (
               <li key={movement.id} className="location-timeline-item is-movement">
                 <span className="location-timeline-rail" aria-hidden="true">
-                  <span><Navigation size={14} /></span>
+                  <span><MoveIcon size={14} /></span>
                   {!isLast && <i />}
                 </span>
                 <button type="button" aria-pressed={selected} onClick={() => onSelectEvent(movement)}>
                   <span className="location-timeline-event-heading">
-                    <strong>{t('En recorrido')}</strong>
-                    <b>{formatDurationMs(movement.durationMs)}</b>
+                    <strong>{isDriving ? t('En vehículo') : t('Caminando')}</strong>
+                    <b className="location-timeline-duration-pill is-move">{formatDurationMs(movement.durationMs)}</b>
                   </span>
-                  <span className="location-timeline-time">{formatTimeOfDay(movement.startTime)} – {formatTimeOfDay(movement.endTime)}</span>
-                  <span className="location-timeline-stats">
-                    <span><strong>{(movement.distanceMeters / 1000).toFixed(1)}</strong> km</span>
-                    <span><strong>{movement.avgSpeedKmH}</strong> km/h {t('promedio')}</span>
+                  <span className="location-timeline-time">
+                    {formatTimeOfDay(movement.startTime)} – {formatTimeOfDay(movement.endTime)} · {(movement.distanceMeters / 1000).toFixed(1)} km · {movement.avgSpeedKmH} km/h
                   </span>
                 </button>
               </li>
@@ -89,19 +121,18 @@ export const LocationTimeline: React.FC<LocationTimelineProps> = ({
           return (
             <li key={stop.id} className={`location-timeline-item is-stop ${stop.isProlonged ? 'is-prolonged' : ''}`}>
               <span className="location-timeline-rail" aria-hidden="true">
-                <span><Clock3 size={14} /></span>
+                <span><LabelIcon size={14} /></span>
                 {!isLast && <i />}
               </span>
               <button type="button" aria-pressed={selected} onClick={() => onSelectEvent(stop)}>
                 <span className="location-timeline-event-heading">
-                  <span className={`location-timeline-label is-${label.tone}`}><LabelIcon size={12} />{label.text}</span>
-                  <b>{formatDurationMs(stop.durationMs)}</b>
+                  <span className={`location-timeline-label is-${label.tone}`}>{label.text}</span>
+                  <b className="location-timeline-duration-pill">{formatDurationMs(stop.durationMs)}</b>
                 </span>
                 <strong className="location-timeline-place">{stop.placeName || t('Ubicación aproximada')}</strong>
                 {stop.address && stop.address !== stop.placeName && <span className="location-timeline-address">{stop.address}</span>}
                 <span className="location-timeline-meta">
                   <span>{formatTimeOfDay(stop.startTime)} – {formatTimeOfDay(stop.endTime)}</span>
-                  <span>±{stop.accuracy} m</span>
                   {stop.batteryStart !== null && (
                     <span><Battery size={12} />{stop.batteryStart}%{stop.batteryEnd !== null && stop.batteryEnd !== stop.batteryStart ? ` → ${stop.batteryEnd}%` : ''}</span>
                   )}

@@ -176,11 +176,11 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
             {historyWorkers.map((worker) => <option key={worker.profile.id} value={worker.profile.id}>{worker.profile.nombre || worker.profile.full_name || t('Técnico')}</option>)}
           </AppSelect>
         </label>
-        <div className="flex h-9 items-center rounded-lg border border-slate-200 bg-white shadow-2xs">
+        <div className="flex h-9 shrink-0 items-center whitespace-nowrap rounded-lg border border-slate-200 bg-white shadow-2xs">
           <button
             type="button"
             onClick={() => onHistoryDateChange?.(shiftDate(historyDate || today, -1))}
-            className="flex h-full w-8 items-center justify-center text-slate-600 hover:bg-slate-50 transition-colors"
+            className="flex h-full w-8 shrink-0 items-center justify-center text-slate-600 hover:bg-slate-50 transition-colors"
             aria-label={t('Día anterior')}
           >
             <ChevronLeft size={16} />
@@ -188,16 +188,16 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
           <button
             type="button"
             onClick={() => onHistoryDateChange?.(today)}
-            className="flex h-full items-center gap-1.5 border-x border-slate-200 px-2.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 transition-colors"
+            className="flex h-full shrink-0 items-center gap-1.5 whitespace-nowrap border-x border-slate-200 px-3 text-xs font-semibold text-slate-700 hover:bg-slate-50 transition-colors"
           >
-            <CalendarDays size={14} />
-            {historyDate === today ? t('Hoy') : historyDate === yesterday ? t('Ayer') : historyDate}
+            <CalendarDays size={14} className="shrink-0" />
+            <span>{historyDate === today ? t('Hoy') : historyDate === yesterday ? t('Ayer') : historyDate}</span>
           </button>
           <button
             type="button"
             disabled={Boolean(historyDate && historyDate >= today)}
             onClick={() => onHistoryDateChange?.(shiftDate(historyDate || today, 1))}
-            className="flex h-full w-8 items-center justify-center text-slate-600 hover:bg-slate-50 disabled:cursor-not-allowed disabled:text-slate-300 transition-colors"
+            className="flex h-full w-8 shrink-0 items-center justify-center text-slate-600 hover:bg-slate-50 disabled:cursor-not-allowed disabled:text-slate-300 transition-colors"
             aria-label={t('Día siguiente')}
           >
             <ChevronRight size={16} />
