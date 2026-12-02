@@ -6,7 +6,7 @@ import type { HistoryTimelineEvent, HistoryStop, HistoryMovement, TimedHistoryPo
 import { formatTimeOfDay, formatDurationMs } from '../../lib/locationHistoryAnalytics';
 import {
   alignTimestampsToSnappedPath,
-  estimatePlaybackDurationMs,
+  computeAdaptivePlaybackProgress,
   interpolateAlongTimedPath,
   snapPathToRoads,
 } from '../../lib/trajectoryRouting';
@@ -140,15 +140,15 @@ export const LocationHistoryMap: React.FC<LocationHistoryMapProps> = ({
   useEffect(() => {
     if (!isPlaying || activeTimelinePath.length < 2) return;
     const maxProgress = activeTimelinePath.length - 1;
-    const baseDurationMs = estimatePlaybackDurationMs(activeTimelinePath);
-    const totalDurationMs = baseDurationMs / playbackSpeed;
-    const startedAt = performance.now();
-    const startProgress = playbackProgressRef.current >= maxProgress ? 0 : playbackProgressRef.current;
+    let lastTick = performance.now();
+    let current = playbackProgressRef.current >= maxProgress ? 0 : playbackProgressRef.current;
     let rafId = 0;
 
     const tick = (now: number) => {
-      const elapsed = now - startedAt;
-      const next = startProgress + (elapsed / totalDurationMs) * maxProgress;
+      const dtFrameMs = Math.min(100, Math.max(0, now - lastTick));
+      lastTick = now;
+      const next = computeAdaptivePlaybackProgress(activeTimelinePath, current, dtFrameMs, playbackSpeed);
+      current = next;
       if (next >= maxProgress) {
         setPlaybackProgress(maxProgress);
         setIsPlaying(false);

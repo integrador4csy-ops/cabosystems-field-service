@@ -11,7 +11,7 @@ import { useLanguage } from '@/lib/i18n';
 import { supabase } from '@/lib/supabase';
 import {
   alignTimestampsToSnappedPath,
-  estimatePlaybackDurationMs,
+  computeAdaptivePlaybackProgress,
   interpolateAlongTimedPath,
   snapPathToRoads,
 } from '@/lib/trajectoryRouting';
@@ -152,13 +152,10 @@ export function MobileRouteHistory({ searchQuery, overlayTop }: Props) {
   useEffect(() => {
     if (!playing || points.length < 2) return;
     const maxProgress = points.length - 1;
-    const baseDurationMs = estimatePlaybackDurationMs(timedPoints);
-    const totalDurationMs = baseDurationMs / playbackSpeed;
     const stepMs = 60;
-    const delta = (maxProgress / totalDurationMs) * stepMs;
     const timer = setInterval(() => {
       setProgress((current) => {
-        const next = current + delta;
+        const next = computeAdaptivePlaybackProgress(timedPoints, current, stepMs, playbackSpeed);
         if (next >= maxProgress) {
           setPlaying(false);
           return maxProgress;

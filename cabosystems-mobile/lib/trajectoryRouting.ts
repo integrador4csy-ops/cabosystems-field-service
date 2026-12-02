@@ -199,6 +199,52 @@ export function estimatePlaybackDurationMs(points: TimedLatLngPoint[]): number {
   return Math.min(110_000, Math.max(8_000, blended));
 }
 
+export function computeAdaptivePlaybackProgress(
+  points: TimedLatLngPoint[],
+  currentProgress: number,
+  dtFrameMs: number,
+  speed: number
+): number {
+  if (points.length < 2) return currentProgress;
+  const maxProgress = points.length - 1;
+  const startTime = points[0].time;
+  const endTime = points[maxProgress].time;
+  const totalSpan = endTime - startTime;
+  if (totalSpan <= 0) {
+    const baseMs = estimatePlaybackDurationMs(points);
+    return Math.min(maxProgress, currentProgress + (dtFrameMs / (baseMs / speed)) * maxProgress);
+  }
+
+  const clamped = Math.max(0, Math.min(maxProgress, currentProgress));
+  const targetTime = startTime + totalSpan * (clamped / maxProgress);
+  let idx = 0;
+  while (idx < maxProgress - 1 && points[idx + 1].time < targetTime) {
+    idx += 1;
+  }
+
+  const a = points[idx];
+  const b = points[idx + 1];
+  const segTime = Math.max(1, b.time - a.time);
+  const segDist = haversineDistanceMeters(a, b);
+
+  let totalMovingDist = 0;
+  for (let i = 1; i < points.length; i += 1) {
+    const d = haversineDistanceMeters(points[i - 1], points[i]);
+    if (d >= 10) totalMovingDist += d;
+  }
+
+  let segPlaybackMs: number;
+  if (segDist < 10) {
+    segPlaybackMs = Math.min(2_200, Math.max(400, (segTime / 3_600_000) * 350));
+  } else {
+    const totalMovingMs = estimatePlaybackDurationMs(points);
+    segPlaybackMs = Math.max(120, totalMovingDist > 1 ? totalMovingMs * (segDist / totalMovingDist) : totalMovingMs);
+  }
+
+  const dtTime = (segTime / segPlaybackMs) * dtFrameMs * speed;
+  return Math.min(maxProgress, clamped + (dtTime / totalSpan) * maxProgress);
+}
+
 export function interpolateAlongTimedPath(
   points: TimedLatLngPoint[],
   progress: number
@@ -221,16 +267,11 @@ export function interpolateAlongTimedPath(
     };
   }
 
-  // Interpolate uniformly by cumulative distance so the avatar moves at constant speed
-  // instead of speeding up on long segments and slowing down on dense curves.
-  const cumDist: number[] = [0];
-  let totalDist = 0;
-  for (let i = 1; i < points.length; i += 1) {
-    totalDist += haversineDistanceMeters(points[i - 1], points[i]);
-    cumDist.push(totalDist);
-  }
+  const startTime = points[0].time;
+  const endTime = points[maxProgress].time;
+  const totalSpan = endTime - startTime;
 
-  if (totalDist <= 1) {
+  if (totalSpan <= 0) {
     const idx = Math.floor(clamped);
     const frac = clamped - idx;
     const baseTrail = points.slice(0, idx + 1).map(({ lat, lng }) => ({ lat, lng }));
@@ -242,26 +283,25 @@ export function interpolateAlongTimedPath(
     const interpolated: TimedLatLngPoint = {
       lat: a.lat + (b.lat - a.lat) * frac,
       lng: a.lng + (b.lng - a.lng) * frac,
-      time: Math.round(a.time + (b.time - a.time) * frac),
+      time: a.time,
     };
     baseTrail.push({ lat: interpolated.lat, lng: interpolated.lng });
     return { point: interpolated, trail: baseTrail };
   }
 
-  const targetDist = totalDist * (clamped / maxProgress);
+  const targetTime = startTime + totalSpan * (clamped / maxProgress);
   let idx = 0;
-  while (idx < maxProgress - 1 && cumDist[idx + 1] < targetDist) {
+  while (idx < maxProgress - 1 && points[idx + 1].time < targetTime) {
     idx += 1;
   }
-  const segStart = cumDist[idx];
-  const segLen = Math.max(0.0001, cumDist[idx + 1] - segStart);
-  const frac = Math.max(0, Math.min(1, (targetDist - segStart) / segLen));
   const a = points[idx];
   const b = points[idx + 1];
+  const segSpan = Math.max(1, b.time - a.time);
+  const frac = Math.max(0, Math.min(1, (targetTime - a.time) / segSpan));
   const interpolated: TimedLatLngPoint = {
     lat: a.lat + (b.lat - a.lat) * frac,
     lng: a.lng + (b.lng - a.lng) * frac,
-    time: Math.round(a.time + (b.time - a.time) * frac),
+    time: Math.round(targetTime),
   };
   const trail = points.slice(0, idx + 1).map(({ lat, lng }) => ({ lat, lng }));
   trail.push({ lat: interpolated.lat, lng: interpolated.lng });
