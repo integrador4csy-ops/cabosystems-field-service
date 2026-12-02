@@ -279,7 +279,9 @@ export function computeAdaptivePlaybackProgress(
 
     const segDist = haversineDistanceMeters(a, b);
     const avgSegSpeed = ((a.speedKmH || 0) + (b.speedKmH || 0)) / 2;
-    const isStationary = segDist < 10 || (a.actividad === 'detenido' && b.actividad === 'detenido' && avgSegSpeed < 2);
+    const isStationary =
+      (a.actividad === 'detenido' && b.actividad === 'detenido' && avgSegSpeed < 2) ||
+      (segDist < 2 && segTime >= 60_000);
 
     let segPlaybackMs: number;
     if (isStationary) {
@@ -457,7 +459,14 @@ export async function snapPathToRoads(points: LatLngPoint[]): Promise<{ coordina
   if (cached) return { coordinates: cached, matched: true };
 
   try {
-    // OSRM /match needs dense GPS points; for sparse 2-3 point hops go straight to road routing
+    // Prefer Google Directions first when Google Maps JS is loaded (accurate, fast, works with or without intermediate points)
+    const googleSnapped = await fetchGoogleSnappedSegment(downsampleForMatch(points, 25));
+    if (googleSnapped && googleSnapped.length >= 2) {
+      cacheInsert(snapCache, cacheKey, googleSnapped);
+      return { coordinates: googleSnapped, matched: true };
+    }
+
+    // Fallback to OSRM /match for dense GPS traces, or OSRM /route for sparse hops
     if (sampled.length >= 4) {
       const coordsStr = sampled.map((p) => `${p.lng.toFixed(6)},${p.lat.toFixed(6)}`).join(';');
       const radiusesStr = sampled.map(() => '100').join(';');
@@ -497,19 +506,8 @@ export async function snapPathToRoads(points: LatLngPoint[]): Promise<{ coordina
       cacheInsert(snapCache, cacheKey, routed);
       return { coordinates: routed, matched: true };
     }
-
-    const googleSnapped = await fetchGoogleSnappedSegment(downsampleForMatch(points, 25));
-    if (googleSnapped && googleSnapped.length >= 2) {
-      cacheInsert(snapCache, cacheKey, googleSnapped);
-      return { coordinates: googleSnapped, matched: true };
-    }
     return { coordinates: points, matched: false };
   } catch {
-    const googleSnapped = await fetchGoogleSnappedSegment(downsampleForMatch(points, 25)).catch(() => null);
-    if (googleSnapped && googleSnapped.length >= 2) {
-      cacheInsert(snapCache, cacheKey, googleSnapped);
-      return { coordinates: googleSnapped, matched: true };
-    }
     return { coordinates: points, matched: false };
   }
 }

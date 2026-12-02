@@ -238,7 +238,9 @@ export function computeAdaptivePlaybackProgress(
 
     const segDist = haversineDistanceMeters(a, b);
     const avgSegSpeed = ((a.speedKmH || 0) + (b.speedKmH || 0)) / 2;
-    const isStationary = segDist < 10 || (a.actividad === 'detenido' && b.actividad === 'detenido' && avgSegSpeed < 2);
+    const isStationary =
+      (a.actividad === 'detenido' && b.actividad === 'detenido' && avgSegSpeed < 2) ||
+      (segDist < 2 && segTime >= 60_000);
 
     let segPlaybackMs: number;
     if (isStationary) {
