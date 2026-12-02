@@ -537,11 +537,11 @@ export default function ProfileScreen() {
                 <View style={styles.menuTexts}>
                   <Text style={styles.menuTitle}>{tr('Horario de GPS')}</Text>
                   <Text style={styles.menuSubtitle}>{tr('Aplica para toda la empresa')}</Text>
-                </View>
-                <View style={styles.languagePillBadge}>
-                  <Text style={styles.languagePillText}>
-                    {formatGpsScheduleBadge(gpsSchedule, language)}
-                  </Text>
+                  <View style={[styles.languagePillBadge, styles.gpsSchedulePill]}>
+                    <Text style={styles.languagePillText} numberOfLines={1}>
+                      {formatGpsScheduleBadge(gpsSchedule, language)}
+                    </Text>
+                  </View>
                 </View>
                 <ChevronRight size={17} color={Colors.textDisabled} />
               </Pressable>
@@ -1495,6 +1495,11 @@ const styles = StyleSheet.create({
     paddingHorizontal: 10,
     paddingVertical: 5,
     marginRight: 4,
+  },
+  gpsSchedulePill: {
+    alignSelf: 'flex-start',
+    marginTop: 6,
+    marginRight: 0,
   },
   languagePillText: {
     fontFamily: 'Outfit_600SemiBold',

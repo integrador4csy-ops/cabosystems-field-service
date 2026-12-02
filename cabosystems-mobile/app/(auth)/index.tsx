@@ -19,7 +19,7 @@ import { AlertCircle, Mail, Lock, Eye, EyeOff, Fingerprint, ScanFace } from 'luc
 import { Colors, Spacing, BorderRadius, Shadow } from '@/constants/Theme';
 import { useAuth, formatAuthError } from '@/lib/auth';
 
-const LOGO_DARK = require('@/assets/images/Logo-CaboSystems-Field-Service-Dark.png');
+const LOGO_FULL = require('@/assets/images/Logo-CaboSystems-Field-Service-Full.png');
 import {
   getBiometricStatus,
   getBiometricCredentials,
@@ -48,7 +48,8 @@ export default function LoginScreen() {
   const router = useRouter();
   const { width, height } = useWindowDimensions();
   const isCompact = height < 700 || width < 360;
-  const logoWidth = Math.min(width * 0.34, 140);
+  const logoWidth = Math.min(width * 0.72, 260);
+  const logoHeight = Math.round(logoWidth * 0.34);
 
   // Inicializar verificación de hardware biométrico y credenciales guardadas
   useEffect(() => {
@@ -152,9 +153,9 @@ export default function LoginScreen() {
       >
         <View style={[styles.logoContainer, isCompact && styles.logoContainerCompact]}>
           <Image
-            source={LOGO_DARK}
-            defaultSource={LOGO_DARK}
-            style={{ width: logoWidth, height: logoWidth }}
+            source={LOGO_FULL}
+            defaultSource={LOGO_FULL}
+            style={{ width: logoWidth, height: logoHeight }}
             resizeMode="contain"
             fadeDuration={0}
           />

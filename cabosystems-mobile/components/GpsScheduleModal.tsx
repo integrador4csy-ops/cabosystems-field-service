@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import {
   ActivityIndicator,
+  KeyboardAvoidingView,
   Modal,
   Platform,
   Pressable,
@@ -11,8 +12,8 @@ import {
   TextInput,
   View,
 } from 'react-native';
-import { AlertCircle, Check, Clock3, Minus, Plus, X } from 'lucide-react-native';
-import { BorderRadius, Colors, Shadow, Spacing } from '@/constants/Theme';
+import { AlertCircle, Calendar, Clock3, Info, Minus, Plus, SlidersHorizontal, X } from 'lucide-react-native';
+import { Colors, Spacing } from '@/constants/Theme';
 import { useAuth } from '@/lib/auth';
 import { useLanguage, useTranslation as useInterfaceTranslation } from '@/lib/i18n';
 import {
@@ -123,385 +124,456 @@ export function GpsScheduleModal({ visible, onClose, onSaved }: GpsScheduleModal
     <Modal
       visible={visible}
       transparent
-      animationType="fade"
+      animationType="slide"
       onRequestClose={() => {
         if (!saving) onClose();
       }}
     >
-      <View style={styles.backdrop}>
-        <View style={styles.card}>
-          <View style={styles.header}>
-            <View style={styles.headerLeft}>
-              <View style={styles.iconCircle}>
-                <Clock3 size={20} color="#FFFFFF" strokeWidth={2.4} />
-              </View>
-              <View style={{ flex: 1 }}>
-                <Text style={styles.title}>{tr('Horario de GPS')}</Text>
-                <Text style={styles.subtitle}>
-                  {tr('Solo administradores · Aplica a toda la empresa')}
-                </Text>
-              </View>
-            </View>
+      <KeyboardAvoidingView
+        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        style={styles.overlay}
+      >
+        <View style={styles.sheet}>
+          <View style={styles.topBar}>
+            <View style={styles.handle} />
             <Pressable
               onPress={() => {
                 if (!saving) onClose();
               }}
-              hitSlop={8}
+              hitSlop={10}
               style={styles.closeBtn}
             >
-              <X size={20} color={Colors.textSecondary} />
+              <X size={20} color="#475569" />
             </Pressable>
           </View>
 
-          <ScrollView showsVerticalScrollIndicator={false} style={{ maxHeight: 460 }}>
-            {errorMsg ? (
-              <View style={styles.errorBox}>
-                <AlertCircle size={15} color="#D92D20" />
-                <Text style={styles.errorText}>{errorMsg}</Text>
-              </View>
-            ) : null}
+          <View style={styles.titleHeader}>
+            <Text style={styles.title}>{tr('Horario de GPS')}</Text>
+            <Text style={styles.subtitle}>
+              {tr('Solo administradores · Aplica a toda la empresa')}
+            </Text>
+          </View>
 
-            <View style={styles.switchCard}>
-              <View style={{ flex: 1 }}>
-                <Text style={styles.switchTitle}>{tr('Restringir GPS por horario')}</Text>
-                <Text style={styles.switchSub}>
-                  {draft.scheduleEnabled
-                    ? tr('Solo transmite ubicación en vivo en los días y horas elegidos.')
-                    : tr('Sin restricción: el rastreo en vivo funciona las 24 horas.')}
-                </Text>
+          {errorMsg ? (
+            <View style={styles.errorBanner}>
+              <AlertCircle size={16} color="#B91C1C" />
+              <Text style={styles.errorText}>{errorMsg}</Text>
+            </View>
+          ) : null}
+
+          <ScrollView
+            style={styles.body}
+            contentContainerStyle={styles.bodyContent}
+            showsVerticalScrollIndicator={false}
+            keyboardShouldPersistTaps="handled"
+          >
+            {/* Fila 1: Interruptor de restricción por horario */}
+            <View style={styles.gcalRow}>
+              <View style={styles.rowIcon}>
+                <SlidersHorizontal size={18} color="#64748B" />
               </View>
-              <Switch
-                value={draft.scheduleEnabled}
-                disabled={loading || saving}
-                onValueChange={(value) =>
-                  setDraft((prev) => ({ ...prev, scheduleEnabled: value }))
-                }
-                trackColor={{ false: '#CBD5E1', true: Colors.primary }}
-                thumbColor="#FFFFFF"
-              />
+              <View style={styles.switchRowContent}>
+                <View style={styles.switchTextWrap}>
+                  <Text style={styles.switchTitle}>{tr('Restringir GPS por horario')}</Text>
+                  <Text style={styles.switchSub}>
+                    {draft.scheduleEnabled
+                      ? tr('Solo transmite ubicación en vivo en los días y horas elegidos.')
+                      : tr('Sin restricción: el rastreo en vivo funciona las 24 horas.')}
+                  </Text>
+                </View>
+                <Switch
+                  value={draft.scheduleEnabled}
+                  disabled={loading || saving}
+                  onValueChange={(value) =>
+                    setDraft((prev) => ({ ...prev, scheduleEnabled: value }))
+                  }
+                  trackColor={{ false: '#CBD5E1', true: Colors.primary }}
+                  thumbColor="#FFFFFF"
+                />
+              </View>
             </View>
 
             {draft.scheduleEnabled ? (
               <>
-                <View style={styles.sectionBlock}>
-                  <View style={styles.sectionTopRow}>
-                    <Text style={styles.fieldLabel}>{tr('DÍAS ACTIVOS')}</Text>
-                    <View style={styles.presetsRow}>
-                      <Pressable
-                        style={styles.presetChip}
-                        onPress={() =>
-                          setDraft((prev) => ({
-                            ...prev,
-                            activeDays: normalizeActiveDays([1, 2, 3, 4, 5]),
-                          }))
-                        }
-                      >
-                        <Text style={styles.presetText}>{tr('Lun–Vie')}</Text>
-                      </Pressable>
-                      <Pressable
-                        style={styles.presetChip}
-                        onPress={() =>
-                          setDraft((prev) => ({
-                            ...prev,
-                            activeDays: normalizeActiveDays([1, 2, 3, 4, 5, 6]),
-                          }))
-                        }
-                      >
-                        <Text style={styles.presetText}>{tr('Lun–Sáb')}</Text>
-                      </Pressable>
-                      <Pressable
-                        style={styles.presetChip}
-                        onPress={() =>
-                          setDraft((prev) => ({
-                            ...prev,
-                            activeDays: normalizeActiveDays([1, 2, 3, 4, 5, 6, 0]),
-                          }))
-                        }
-                      >
-                        <Text style={styles.presetText}>{tr('Todos')}</Text>
-                      </Pressable>
-                    </View>
-                  </View>
+                <View style={styles.divider} />
 
-                  <View style={styles.daysGrid}>
-                    {ORDERED_WEEKDAYS.map((day) => {
-                      const active = draft.activeDays.includes(day);
-                      return (
+                {/* Fila 2: Días activos */}
+                <View style={styles.gcalRow}>
+                  <View style={styles.rowIcon}>
+                    <Calendar size={18} color="#64748B" />
+                  </View>
+                  <View style={styles.rowContent}>
+                    <View style={styles.rowHeader}>
+                      <Text style={styles.rowLabel}>{tr('Días activos')}</Text>
+                      <View style={styles.quickDates}>
                         <Pressable
-                          key={day}
-                          onPress={() => toggleDay(day)}
-                          style={[styles.dayChip, active && styles.dayChipActive]}
+                          style={styles.quickBtn}
+                          onPress={() =>
+                            setDraft((prev) => ({
+                              ...prev,
+                              activeDays: normalizeActiveDays([1, 2, 3, 4, 5]),
+                            }))
+                          }
                         >
-                          <Text style={[styles.dayText, active && styles.dayTextActive]}>
-                            {getWeekdayShortLabel(day, language)}
-                          </Text>
+                          <Text style={styles.quickBtnText}>{tr('Lun–Vie')}</Text>
                         </Pressable>
-                      );
-                    })}
-                  </View>
-                </View>
-
-                <View style={styles.timesRow}>
-                  <View style={styles.timeCol}>
-                    <Text style={styles.fieldLabel}>{tr('HORA INICIO')}</Text>
-                    <View style={styles.timeControl}>
-                      <Pressable
-                        onPress={() =>
-                          setDraft((prev) => ({
-                            ...prev,
-                            startTime: stepTime(prev.startTime, -30),
-                          }))
-                        }
-                        style={styles.stepBtn}
-                        accessibilityLabel={tr('Restar 30 minutos')}
-                      >
-                        <Minus size={14} color="#475569" />
-                      </Pressable>
-                      <TextInput
-                        style={styles.timeInput}
-                        value={draft.startTime}
-                        maxLength={5}
-                        keyboardType={Platform.OS === 'ios' ? 'numbers-and-punctuation' : 'default'}
-                        placeholder="08:00"
-                        placeholderTextColor={Colors.textMuted}
-                        onChangeText={(text) =>
-                          setDraft((prev) => ({ ...prev, startTime: text }))
-                        }
-                      />
-                      <Pressable
-                        onPress={() =>
-                          setDraft((prev) => ({
-                            ...prev,
-                            startTime: stepTime(prev.startTime, 30),
-                          }))
-                        }
-                        style={styles.stepBtn}
-                        accessibilityLabel={tr('Sumar 30 minutos')}
-                      >
-                        <Plus size={14} color="#475569" />
-                      </Pressable>
+                        <Pressable
+                          style={styles.quickBtn}
+                          onPress={() =>
+                            setDraft((prev) => ({
+                              ...prev,
+                              activeDays: normalizeActiveDays([1, 2, 3, 4, 5, 6]),
+                            }))
+                          }
+                        >
+                          <Text style={styles.quickBtnText}>{tr('Lun–Sáb')}</Text>
+                        </Pressable>
+                        <Pressable
+                          style={styles.quickBtn}
+                          onPress={() =>
+                            setDraft((prev) => ({
+                              ...prev,
+                              activeDays: normalizeActiveDays([1, 2, 3, 4, 5, 6, 0]),
+                            }))
+                          }
+                        >
+                          <Text style={styles.quickBtnText}>{tr('Todos')}</Text>
+                        </Pressable>
+                      </View>
                     </View>
-                  </View>
 
-                  <View style={styles.timeCol}>
-                    <Text style={styles.fieldLabel}>{tr('HORA FIN')}</Text>
-                    <View style={styles.timeControl}>
-                      <Pressable
-                        onPress={() =>
-                          setDraft((prev) => ({
-                            ...prev,
-                            endTime: stepTime(prev.endTime, -30),
-                          }))
-                        }
-                        style={styles.stepBtn}
-                        accessibilityLabel={tr('Restar 30 minutos')}
-                      >
-                        <Minus size={14} color="#475569" />
-                      </Pressable>
-                      <TextInput
-                        style={styles.timeInput}
-                        value={draft.endTime}
-                        maxLength={5}
-                        keyboardType={Platform.OS === 'ios' ? 'numbers-and-punctuation' : 'default'}
-                        placeholder="18:00"
-                        placeholderTextColor={Colors.textMuted}
-                        onChangeText={(text) =>
-                          setDraft((prev) => ({ ...prev, endTime: text }))
-                        }
-                      />
-                      <Pressable
-                        onPress={() =>
-                          setDraft((prev) => ({
-                            ...prev,
-                            endTime: stepTime(prev.endTime, 30),
-                          }))
-                        }
-                        style={styles.stepBtn}
-                        accessibilityLabel={tr('Sumar 30 minutos')}
-                      >
-                        <Plus size={14} color="#475569" />
-                      </Pressable>
-                    </View>
-                  </View>
-                </View>
-
-                {isOvernight ? (
-                  <View style={styles.infoBox}>
-                    <Text style={styles.infoText}>
-                      {tr('Horario nocturno: la ventana termina al día siguiente a las {value0}.', {
-                        value0: draft.endTime,
+                    <View style={styles.daysGrid}>
+                      {ORDERED_WEEKDAYS.map((day) => {
+                        const active = draft.activeDays.includes(day);
+                        return (
+                          <Pressable
+                            key={day}
+                            onPress={() => toggleDay(day)}
+                            style={[styles.dayChip, active && styles.dayChipActive]}
+                          >
+                            <Text style={[styles.dayText, active && styles.dayTextActive]}>
+                              {getWeekdayShortLabel(day, language)}
+                            </Text>
+                          </Pressable>
+                        );
                       })}
-                    </Text>
+                    </View>
                   </View>
-                ) : null}
+                </View>
+
+                <View style={styles.divider} />
+
+                {/* Fila 3: Horario de inicio y fin */}
+                <View style={styles.gcalRow}>
+                  <View style={styles.rowIcon}>
+                    <Clock3 size={18} color="#64748B" />
+                  </View>
+                  <View style={styles.rowContent}>
+                    <View style={styles.timesRow}>
+                      <View style={styles.timeCol}>
+                        <Text style={styles.rowLabel}>{tr('Hora inicio')}</Text>
+                        <View style={styles.timeControl}>
+                          <Pressable
+                            onPress={() =>
+                              setDraft((prev) => ({
+                                ...prev,
+                                startTime: stepTime(prev.startTime, -30),
+                              }))
+                            }
+                            style={styles.stepBtn}
+                            accessibilityLabel={tr('Restar 30 minutos')}
+                          >
+                            <Minus size={14} color="#475569" />
+                          </Pressable>
+                          <TextInput
+                            style={styles.timeInput}
+                            value={draft.startTime}
+                            maxLength={5}
+                            keyboardType={Platform.OS === 'ios' ? 'numbers-and-punctuation' : 'default'}
+                            placeholder="08:00"
+                            placeholderTextColor={Colors.textMuted}
+                            onChangeText={(text) =>
+                              setDraft((prev) => ({ ...prev, startTime: text }))
+                            }
+                          />
+                          <Pressable
+                            onPress={() =>
+                              setDraft((prev) => ({
+                                ...prev,
+                                startTime: stepTime(prev.startTime, 30),
+                              }))
+                            }
+                            style={styles.stepBtn}
+                            accessibilityLabel={tr('Sumar 30 minutos')}
+                          >
+                            <Plus size={14} color="#475569" />
+                          </Pressable>
+                        </View>
+                      </View>
+
+                      <View style={styles.timeCol}>
+                        <Text style={styles.rowLabel}>{tr('Hora fin')}</Text>
+                        <View style={styles.timeControl}>
+                          <Pressable
+                            onPress={() =>
+                              setDraft((prev) => ({
+                                ...prev,
+                                endTime: stepTime(prev.endTime, -30),
+                              }))
+                            }
+                            style={styles.stepBtn}
+                            accessibilityLabel={tr('Restar 30 minutos')}
+                          >
+                            <Minus size={14} color="#475569" />
+                          </Pressable>
+                          <TextInput
+                            style={styles.timeInput}
+                            value={draft.endTime}
+                            maxLength={5}
+                            keyboardType={Platform.OS === 'ios' ? 'numbers-and-punctuation' : 'default'}
+                            placeholder="18:00"
+                            placeholderTextColor={Colors.textMuted}
+                            onChangeText={(text) =>
+                              setDraft((prev) => ({ ...prev, endTime: text }))
+                            }
+                          />
+                          <Pressable
+                            onPress={() =>
+                              setDraft((prev) => ({
+                                ...prev,
+                                endTime: stepTime(prev.endTime, 30),
+                              }))
+                            }
+                            style={styles.stepBtn}
+                            accessibilityLabel={tr('Sumar 30 minutos')}
+                          >
+                            <Plus size={14} color="#475569" />
+                          </Pressable>
+                        </View>
+                      </View>
+                    </View>
+
+                    {isOvernight ? (
+                      <View style={styles.overnightPill}>
+                        <Text style={styles.overnightText}>
+                          {tr('Horario nocturno: la ventana termina al día siguiente a las {value0}.', {
+                            value0: draft.endTime,
+                          })}
+                        </Text>
+                      </View>
+                    ) : null}
+                  </View>
+                </View>
               </>
             ) : null}
 
-            <View style={styles.summaryBox}>
-              <Text style={styles.summaryTitle}>
-                {formatGpsScheduleBadge(normalizeGpsSchedule(draft), language)}
-              </Text>
-              <Text style={styles.summarySub}>
-                {tr('Los check-in y check-out siguen registrando GPS puntual al momento de tomarse.')}
-              </Text>
+            <View style={styles.divider} />
+
+            {/* Fila 4: Resumen y nota informativa */}
+            <View style={styles.gcalRow}>
+              <View style={styles.rowIcon}>
+                <Info size={18} color="#64748B" />
+              </View>
+              <View style={styles.rowContent}>
+                <View style={styles.summaryPill}>
+                  <Text style={styles.summaryTitle}>
+                    {formatGpsScheduleBadge(normalizeGpsSchedule(draft), language)}
+                  </Text>
+                </View>
+                <Text style={styles.summarySub}>
+                  {tr('Los check-in y check-out siguen registrando GPS puntual al momento de tomarse.')}
+                </Text>
+              </View>
             </View>
           </ScrollView>
 
-          <View style={styles.actions}>
+          <View style={styles.footer}>
             <Pressable
-              style={[styles.cancelBtn, saving && { opacity: 0.5 }]}
+              style={({ pressed }) => [
+                styles.cancelBtn,
+                pressed && { opacity: 0.7 },
+                saving && { opacity: 0.5 },
+              ]}
               onPress={onClose}
               disabled={saving}
             >
-              <Text style={styles.cancelBtnText}>{tr('CANCELAR')}</Text>
+              <Text style={styles.cancelBtnText}>{tr('Cancelar')}</Text>
             </Pressable>
             <Pressable
-              style={[styles.saveBtn, (loading || saving) && { opacity: 0.7 }]}
+              style={({ pressed }) => [
+                styles.saveBtn,
+                pressed && { opacity: 0.9 },
+                (loading || saving) && { opacity: 0.7 },
+              ]}
               onPress={handleSave}
               disabled={loading || saving}
             >
               {saving ? (
                 <ActivityIndicator size="small" color="#FFFFFF" />
               ) : (
-                <View style={styles.saveContent}>
-                  <Check size={16} color="#FFFFFF" />
-                  <Text style={styles.saveBtnText}>{tr('GUARDAR')}</Text>
-                </View>
+                <Text style={styles.saveBtnText}>{tr('Guardar')}</Text>
               )}
             </Pressable>
           </View>
         </View>
-      </View>
+      </KeyboardAvoidingView>
     </Modal>
   );
 }
 
 const styles = StyleSheet.create({
-  backdrop: {
+  overlay: {
     flex: 1,
-    backgroundColor: 'rgba(16, 24, 40, 0.45)',
-    justifyContent: 'center',
-    alignItems: 'center',
-    paddingHorizontal: Spacing.md,
+    backgroundColor: 'rgba(15, 23, 42, 0.42)',
+    justifyContent: 'flex-end',
   },
-  card: {
-    width: '100%',
-    maxWidth: 420,
-    backgroundColor: Colors.card,
-    borderRadius: BorderRadius.xl,
-    borderWidth: 1,
-    borderColor: Colors.border,
-    padding: Spacing.lg,
-    ...Shadow.lg,
+  sheet: {
+    backgroundColor: '#FFFFFF',
+    borderTopLeftRadius: 24,
+    borderTopRightRadius: 24,
+    borderTopWidth: 1,
+    borderColor: '#E2E8F0',
+    maxHeight: '92%',
+    paddingBottom: Platform.OS === 'ios' ? 24 : 14,
   },
-  header: {
+  topBar: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-between',
-    marginBottom: Spacing.md,
-  },
-  headerLeft: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: Spacing.sm,
-    flex: 1,
-  },
-  iconCircle: {
-    width: 38,
-    height: 38,
-    borderRadius: 19,
-    backgroundColor: Colors.primary,
     justifyContent: 'center',
+    paddingHorizontal: Spacing.lg,
+    paddingTop: 12,
+    paddingBottom: 6,
+    position: 'relative',
+  },
+  handle: {
+    width: 36,
+    height: 4,
+    borderRadius: 2,
+    backgroundColor: '#CBD5E1',
+  },
+  closeBtn: {
+    position: 'absolute',
+    right: Spacing.lg,
+    top: 8,
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    backgroundColor: '#F1F5F9',
     alignItems: 'center',
+    justifyContent: 'center',
+  },
+  titleHeader: {
+    paddingHorizontal: Spacing.lg,
+    paddingTop: 6,
+    paddingBottom: 14,
+    borderBottomWidth: 1,
+    borderBottomColor: '#F1F5F9',
   },
   title: {
-    fontFamily: 'Outfit_700Bold',
-    fontSize: 16,
-    color: Colors.text,
+    fontFamily: 'Outfit_600SemiBold',
+    fontSize: 19,
+    color: '#0F172A',
   },
   subtitle: {
     fontFamily: 'Outfit_400Regular',
-    fontSize: 12,
-    color: Colors.textSecondary,
-    marginTop: 1,
+    fontSize: 12.5,
+    color: '#64748B',
+    marginTop: 2,
   },
-  closeBtn: {
-    padding: 4,
-    borderRadius: BorderRadius.sm,
-  },
-  errorBox: {
+  errorBanner: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
     backgroundColor: '#FEF2F2',
-    borderWidth: 1,
-    borderColor: '#FECDCA',
-    borderRadius: BorderRadius.md,
-    paddingVertical: 8,
-    paddingHorizontal: 12,
-    marginBottom: Spacing.sm,
+    paddingHorizontal: Spacing.lg,
+    paddingVertical: 10,
+    borderBottomWidth: 1,
+    borderBottomColor: '#FEE2E2',
   },
   errorText: {
-    flex: 1,
     fontFamily: 'Outfit_500Medium',
-    fontSize: 12,
-    color: '#D92D20',
+    color: '#B91C1C',
+    fontSize: 13,
+    flex: 1,
   },
-  switchCard: {
+  body: {
+    paddingHorizontal: Spacing.lg,
+  },
+  bodyContent: {
+    paddingVertical: Spacing.xs,
+  },
+  gcalRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 14,
+    paddingVertical: 14,
+  },
+  rowIcon: {
+    width: 22,
+    paddingTop: 2,
+    alignItems: 'center',
+  },
+  rowContent: {
+    flex: 1,
+    minWidth: 0,
+    gap: 8,
+  },
+  switchRowContent: {
+    flex: 1,
+    minWidth: 0,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 12,
-    backgroundColor: '#FFFFFF',
-    borderWidth: 1,
-    borderColor: '#E2E8F0',
-    borderRadius: BorderRadius.lg,
-    padding: 12,
-    marginBottom: Spacing.md,
+  },
+  switchTextWrap: {
+    flex: 1,
+    minWidth: 0,
   },
   switchTitle: {
     fontFamily: 'Outfit_600SemiBold',
-    fontSize: 14,
+    fontSize: 14.5,
     color: '#0F172A',
   },
   switchSub: {
     fontFamily: 'Outfit_400Regular',
-    fontSize: 11.5,
+    fontSize: 12,
     color: '#64748B',
     marginTop: 2,
+    lineHeight: 16,
   },
-  sectionBlock: {
-    marginBottom: Spacing.md,
+  divider: {
+    height: 1,
+    backgroundColor: '#F1F5F9',
+    marginLeft: 36,
   },
-  sectionTopRow: {
+  rowHeader: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    marginBottom: 8,
-    gap: 8,
+    flexWrap: 'wrap',
+    gap: 6,
   },
-  fieldLabel: {
-    fontFamily: 'Outfit_700Bold',
-    fontSize: 10.5,
-    color: Colors.textSecondary,
-    letterSpacing: 0.7,
-    marginBottom: 4,
+  rowLabel: {
+    fontFamily: 'Outfit_600SemiBold',
+    fontSize: 12,
+    color: '#64748B',
   },
-  presetsRow: {
+  quickDates: {
     flexDirection: 'row',
     gap: 6,
   },
-  presetChip: {
+  quickBtn: {
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    backgroundColor: '#F8FAFC',
     borderWidth: 1,
     borderColor: '#E2E8F0',
-    borderRadius: 6,
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-    backgroundColor: '#FFFFFF',
+    borderRadius: 999,
   },
-  presetText: {
+  quickBtnText: {
     fontFamily: 'Outfit_600SemiBold',
     fontSize: 11,
-    color: '#475569',
+    color: Colors.primary,
   },
   daysGrid: {
     flexDirection: 'row',
@@ -510,7 +582,7 @@ const styles = StyleSheet.create({
   dayChip: {
     flex: 1,
     height: 36,
-    borderRadius: 8,
+    borderRadius: 999,
     borderWidth: 1,
     borderColor: '#E2E8F0',
     backgroundColor: '#FFFFFF',
@@ -518,40 +590,40 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   dayChipActive: {
-    borderColor: '#0F172A',
-    backgroundColor: '#F1F5F9',
+    borderColor: '#FED7AA',
+    backgroundColor: '#FFF7ED',
   },
   dayText: {
     fontFamily: 'Outfit_500Medium',
     fontSize: 11.5,
-    color: '#64748B',
+    color: '#475569',
   },
   dayTextActive: {
-    fontFamily: 'Outfit_700Bold',
-    color: '#0F172A',
+    fontFamily: 'Outfit_600SemiBold',
+    color: '#C2410C',
   },
   timesRow: {
     flexDirection: 'row',
     gap: 10,
-    marginBottom: Spacing.sm,
   },
   timeCol: {
     flex: 1,
+    gap: 6,
   },
   timeControl: {
     flexDirection: 'row',
     alignItems: 'center',
     borderWidth: 1,
     borderColor: '#E2E8F0',
-    borderRadius: BorderRadius.md,
+    borderRadius: 10,
     backgroundColor: '#F8FAFC',
-    height: 44,
+    height: 42,
     paddingHorizontal: 4,
   },
   stepBtn: {
     width: 30,
-    height: 34,
-    borderRadius: 6,
+    height: 32,
+    borderRadius: 8,
     alignItems: 'center',
     justifyContent: 'center',
     backgroundColor: '#FFFFFF',
@@ -561,80 +633,82 @@ const styles = StyleSheet.create({
   timeInput: {
     flex: 1,
     textAlign: 'center',
-    fontFamily: 'Outfit_700Bold',
+    fontFamily: 'Outfit_600SemiBold',
     fontSize: 14,
     color: '#0F172A',
     paddingVertical: 0,
   },
-  infoBox: {
+  overnightPill: {
+    backgroundColor: '#FFF7ED',
+    borderWidth: 1,
+    borderColor: '#FED7AA',
+    borderRadius: 10,
+    paddingHorizontal: 10,
+    paddingVertical: 7,
+  },
+  overnightText: {
+    fontFamily: 'Outfit_500Medium',
+    fontSize: 12,
+    color: '#C2410C',
+  },
+  summaryPill: {
+    alignSelf: 'flex-start',
+    backgroundColor: '#F8FAFC',
     borderWidth: 1,
     borderColor: '#E2E8F0',
-    borderRadius: BorderRadius.md,
-    backgroundColor: '#F8FAFC',
-    padding: 10,
-    marginBottom: Spacing.sm,
-  },
-  infoText: {
-    fontFamily: 'Outfit_400Regular',
-    fontSize: 11.5,
-    color: '#475569',
-  },
-  summaryBox: {
-    borderWidth: 1,
-    borderColor: '#E2E8F0',
-    borderRadius: BorderRadius.md,
-    backgroundColor: '#F8FAFC',
-    padding: 12,
-    marginBottom: Spacing.md,
+    borderRadius: 999,
+    paddingHorizontal: 12,
+    paddingVertical: 5,
   },
   summaryTitle: {
-    fontFamily: 'Outfit_700Bold',
+    fontFamily: 'Outfit_600SemiBold',
     fontSize: 12.5,
     color: '#0F172A',
   },
   summarySub: {
     fontFamily: 'Outfit_400Regular',
-    fontSize: 11.5,
+    fontSize: 12,
     color: '#64748B',
-    marginTop: 2,
+    lineHeight: 17,
   },
-  actions: {
+  footer: {
     flexDirection: 'row',
-    gap: Spacing.sm,
+    alignItems: 'center',
+    justifyContent: 'flex-end',
+    gap: 10,
+    paddingHorizontal: Spacing.lg,
+    paddingTop: 12,
+    borderTopWidth: 1,
+    borderTopColor: '#F1F5F9',
   },
   cancelBtn: {
-    flex: 1,
-    height: 44,
-    borderRadius: BorderRadius.md,
-    borderWidth: 1,
-    borderColor: Colors.border,
-    backgroundColor: Colors.background,
-    justifyContent: 'center',
+    paddingHorizontal: 18,
+    height: 40,
     alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: 999,
   },
   cancelBtnText: {
     fontFamily: 'Outfit_600SemiBold',
-    fontSize: 12,
-    color: Colors.textSecondary,
-    letterSpacing: 0.5,
+    fontSize: 14,
+    color: '#475569',
   },
   saveBtn: {
-    flex: 1,
-    height: 44,
-    borderRadius: BorderRadius.md,
-    backgroundColor: Colors.primary,
+    paddingHorizontal: 24,
+    height: 40,
+    alignItems: 'center',
     justifyContent: 'center',
-    alignItems: 'center',
-  },
-  saveContent: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
+    borderRadius: 999,
+    backgroundColor: Colors.primary,
+    shadowColor: Colors.primary,
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.25,
+    shadowRadius: 6,
+    elevation: 2,
   },
   saveBtnText: {
     fontFamily: 'Outfit_700Bold',
-    fontSize: 12,
+    fontSize: 14,
     color: '#FFFFFF',
-    letterSpacing: 0.5,
   },
 });
