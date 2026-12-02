@@ -456,6 +456,69 @@ export async function snapPathToRoads(points: LatLngPoint[]): Promise<{ coordina
   }
 }
 
+export async function snapTimelineBySegments(
+  timeline: TimedLatLngPoint[]
+): Promise<{ timeline: TimedLatLngPoint[]; matched: boolean }> {
+  if (timeline.length < 2) return { timeline, matched: false };
+
+  type Segment = { moving: boolean; points: TimedLatLngPoint[] };
+  const segments: Segment[] = [];
+  let current: TimedLatLngPoint[] = [timeline[0]];
+  let currentMoving = false;
+
+  for (let i = 1; i < timeline.length; i += 1) {
+    const prev = timeline[i - 1];
+    const pt = timeline[i];
+    const dist = haversineDistanceMeters(prev, pt);
+    const isStepMoving = dist >= 25 && !(prev.actividad === 'detenido' && pt.actividad === 'detenido');
+
+    if (i === 1) {
+      currentMoving = isStepMoving;
+      current.push(pt);
+      continue;
+    }
+
+    if (isStepMoving === currentMoving) {
+      current.push(pt);
+    } else {
+      segments.push({ moving: currentMoving, points: current });
+      currentMoving = isStepMoving;
+      current = [prev, pt];
+    }
+  }
+  segments.push({ moving: currentMoving, points: current });
+
+  const stitched: TimedLatLngPoint[] = [];
+  let anyMatched = false;
+
+  for (const seg of segments) {
+    let segPoints = seg.points;
+    if (seg.moving && seg.points.length >= 2) {
+      const result = await snapPathToRoads(seg.points);
+      if (result.matched && result.coordinates.length >= 2) {
+        segPoints = alignTimestampsToSnappedPath(seg.points, result.coordinates);
+        anyMatched = true;
+      }
+    }
+
+    for (const pt of segPoints) {
+      const last = stitched[stitched.length - 1];
+      if (!last) {
+        stitched.push(pt);
+        continue;
+      }
+      if (pt.time < last.time) continue;
+      if (pt.time === last.time && haversineDistanceMeters(last, pt) < 3) continue;
+      stitched.push(pt);
+    }
+  }
+
+  return {
+    timeline: stitched.length >= 2 ? stitched : timeline,
+    matched: anyMatched,
+  };
+}
+
 export function alignTimestampsToSnappedPath(
   original: TimedLatLngPoint[],
   snapped: LatLngPoint[]

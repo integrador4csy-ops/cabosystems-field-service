@@ -10,10 +10,9 @@ import { AssigneeAvatar } from '@/components/AssigneeAvatar';
 import { useLanguage } from '@/lib/i18n';
 import { supabase } from '@/lib/supabase';
 import {
-  alignTimestampsToSnappedPath,
   computeAdaptivePlaybackProgress,
   interpolateAlongTimedPath,
-  snapPathToRoads,
+  snapTimelineBySegments,
 } from '@/lib/trajectoryRouting';
 
 type HistoryPoint = LatLng & { time: number; accuracy: number; speed: number; actividad?: string | null };
@@ -127,17 +126,23 @@ export function MobileRouteHistory({ searchQuery, overlayTop }: Props) {
     setLoading(false);
 
     if (stabilized.length >= 2) {
-      const timedInput = stabilized.map((p) => ({ lat: p.latitude, lng: p.longitude, time: p.time }));
-      void snapPathToRoads(timedInput).then((res) => {
+      const timedInput = stabilized.map((p) => ({
+        lat: p.latitude,
+        lng: p.longitude,
+        time: p.time,
+        speedKmH: p.speed,
+        actividad: p.actividad,
+      }));
+      void snapTimelineBySegments(timedInput).then((res) => {
         if (!res.matched) return;
-        const aligned = alignTimestampsToSnappedPath(timedInput, res.coordinates);
         setSnappedPoints(
-          aligned.map((pt) => ({
+          res.timeline.map((pt) => ({
             latitude: pt.lat,
             longitude: pt.lng,
             time: pt.time,
             accuracy: 10,
-            speed: 0,
+            speed: pt.speedKmH ?? 0,
+            actividad: pt.actividad ?? null,
           }))
         );
       });

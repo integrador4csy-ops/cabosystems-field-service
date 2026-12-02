@@ -320,6 +320,17 @@ export const LocationHistoryMap: React.FC<LocationHistoryMapProps> = ({
     highlightPolylineRef.current?.setMap(null);
     highlightPolylineRef.current = null;
 
+    if (activeTimelinePath.length >= 2) {
+      const startTime = activeTimelinePath[0].time;
+      const endTime = activeTimelinePath[activeTimelinePath.length - 1].time;
+      const totalSpan = endTime - startTime;
+      if (totalSpan > 0) {
+        const ratio = Math.max(0, Math.min(1, (selectedEvent.startTime - startTime) / totalSpan));
+        setIsPlaying(false);
+        setPlaybackProgress(ratio * (activeTimelinePath.length - 1));
+      }
+    }
+
     if (selectedEvent.type === 'stop') {
       const stop = selectedEvent as HistoryStop;
       map.panTo({ lat: stop.lat, lng: stop.lng });
@@ -352,7 +363,7 @@ export const LocationHistoryMap: React.FC<LocationHistoryMapProps> = ({
     return () => {
       cancelled = true;
     };
-  }, [mapReady, selectedEvent, useRoadSnap]);
+  }, [activeTimelinePath, mapReady, selectedEvent, useRoadSnap]);
 
   const handleFitAll = () => {
     if (!mapInstanceRef.current || !activeFullPath.length) return;
@@ -363,6 +374,19 @@ export const LocationHistoryMap: React.FC<LocationHistoryMapProps> = ({
     () => interpolateAlongTimedPath(activeTimelinePath, playbackProgress).point,
     [activeTimelinePath, playbackProgress]
   );
+
+  const playbackStatusLabel = useMemo(() => {
+    const speed = Math.round(currentPlaybackPoint?.speedKmH || 0);
+    if (currentPlaybackPoint?.actividad === 'conduciendo' || speed >= 12) {
+      return `${t('Conduciendo')} · ${speed} km/h`;
+    }
+    if (currentPlaybackPoint?.actividad === 'caminando' || speed >= 2.5) {
+      return `${t('Caminando')} · ${speed} km/h`;
+    }
+    return t('Detenido');
+  }, [currentPlaybackPoint, t]);
+
+  const isPlaybackMoving = (currentPlaybackPoint?.speedKmH || 0) >= 2.5 || currentPlaybackPoint?.actividad === 'conduciendo' || currentPlaybackPoint?.actividad === 'caminando';
 
   return (
     <div className="route-history-map">
@@ -452,6 +476,9 @@ export const LocationHistoryMap: React.FC<LocationHistoryMapProps> = ({
             {isPlaying ? <Pause size={16} /> : <Play size={16} />}
           </button>
           <span>{formatTimeOfDay(currentPlaybackPoint?.time || activeTimelinePath[0].time)}</span>
+          <span className={`route-history-status-pill ${isPlaybackMoving ? 'is-moving' : ''}`}>
+            {playbackStatusLabel}
+          </span>
           <input
             type="range"
             min="0"

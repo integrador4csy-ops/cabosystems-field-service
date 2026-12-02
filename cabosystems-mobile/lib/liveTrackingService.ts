@@ -26,7 +26,74 @@ const historyLastCaptured = new Map<string, LocationHistorySnapshot>();
 
 export const BACKGROUND_LOCATION_TASK = 'cabosystems-background-location';
 const TRACKING_USER_KEY = 'cabosystems_tracking_user_id';
+const OFFLINE_HISTORY_QUEUE_KEY = 'cabosystems_offline_history_queue_v1';
+const MAX_OFFLINE_HISTORY_ITEMS = 120;
 const SCHEDULE_CHECK_INTERVAL_MS = 30_000;
+
+interface PendingHistoryRecord {
+  usuario_id: string;
+  latitud: number;
+  longitud: number;
+  precision: number;
+  velocidad: number;
+  bateria: number;
+  actividad: string;
+  created_at: string;
+}
+
+let offlineHistoryQueueCache: PendingHistoryRecord[] | null = null;
+let flushingOfflineHistory = false;
+
+async function readOfflineHistoryQueue(): Promise<PendingHistoryRecord[]> {
+  if (offlineHistoryQueueCache) return offlineHistoryQueueCache;
+  try {
+    const raw = await SecureStore.getItemAsync(OFFLINE_HISTORY_QUEUE_KEY);
+    const parsed = raw ? JSON.parse(raw) : [];
+    offlineHistoryQueueCache = Array.isArray(parsed) ? parsed : [];
+  } catch {
+    offlineHistoryQueueCache = [];
+  }
+  return offlineHistoryQueueCache;
+}
+
+async function writeOfflineHistoryQueue(items: PendingHistoryRecord[]): Promise<void> {
+  const trimmed = items.slice(-MAX_OFFLINE_HISTORY_ITEMS);
+  offlineHistoryQueueCache = trimmed;
+  try {
+    if (trimmed.length === 0) {
+      await SecureStore.deleteItemAsync(OFFLINE_HISTORY_QUEUE_KEY);
+    } else {
+      await SecureStore.setItemAsync(OFFLINE_HISTORY_QUEUE_KEY, JSON.stringify(trimmed));
+    }
+  } catch {}
+}
+
+async function enqueueOfflineHistoryRecord(record: PendingHistoryRecord): Promise<void> {
+  const queue = await readOfflineHistoryQueue();
+  queue.push(record);
+  await writeOfflineHistoryQueue(queue);
+}
+
+async function flushOfflineHistoryQueue(): Promise<void> {
+  if (flushingOfflineHistory) return;
+  flushingOfflineHistory = true;
+  try {
+    const queue = await readOfflineHistoryQueue();
+    if (queue.length === 0) return;
+
+    while (queue.length > 0) {
+      const batch = queue.slice(0, 40);
+      const { error } = await supabase.from('historial_ubicaciones').insert(batch);
+      if (error) break;
+      queue.splice(0, batch.length);
+    }
+    await writeOfflineHistoryQueue(queue);
+  } catch {
+    // Keep remaining items in queue for next online cycle
+  } finally {
+    flushingOfflineHistory = false;
+  }
+}
 
 let activeLocationSubscription: Location.LocationSubscription | null = null;
 let foregroundHeartbeatTimer: ReturnType<typeof setInterval> | null = null;
@@ -198,9 +265,39 @@ async function transmitLocation(
       updated_at: new Date().toISOString(),
     };
 
+    const capturedAt = location.timestamp || Date.now();
+    const reliableHistorySpeed = detectedActivity === 'detenido' ? 0 : speedKmH;
+    const currentHistoryPoint = {
+      latitude: filteredCoords.latitude,
+      longitude: filteredCoords.longitude,
+      heading,
+    };
+    const shouldSaveHistory = shouldRecordLocationHistory(
+      historyLastCaptured.get(userId),
+      capturedAt,
+      reliableHistorySpeed,
+      currentHistoryPoint
+    );
+    const historyRecord: PendingHistoryRecord | null = shouldSaveHistory
+      ? {
+          usuario_id: userId,
+          latitud: filteredCoords.latitude,
+          longitud: filteredCoords.longitude,
+          precision: filteredCoords.accuracy,
+          velocidad: speedKmH,
+          bateria: battery.level,
+          actividad: detectedActivity,
+          created_at: new Date(capturedAt).toISOString(),
+        }
+      : null;
+
     const { error } = await supabase.from('ubicaciones_usuarios').upsert(payload);
     if (error) {
       console.warn('Error actualizando ubicacion en Supabase:', error.message);
+      if (historyRecord) {
+        await enqueueOfflineHistoryRecord(historyRecord);
+        historyLastCaptured.set(userId, { capturedAt, ...currentHistoryPoint });
+      }
     } else {
       lastSentTimestamp = Date.now();
       lastSentCoords = {
@@ -210,31 +307,23 @@ async function transmitLocation(
       lastSentBatteryLevel = battery.level;
       lastSentCharging = battery.isCharging;
 
-      // Enviar al historial de manera segura
-      try {
-        const capturedAt = location.timestamp || Date.now();
-        const reliableHistorySpeed = detectedActivity === 'detenido' ? 0 : speedKmH;
-        const currentHistoryPoint = {
-          latitude: filteredCoords.latitude,
-          longitude: filteredCoords.longitude,
-          heading,
-        };
-        if (shouldRecordLocationHistory(historyLastCaptured.get(userId), capturedAt, reliableHistorySpeed, currentHistoryPoint)) {
-          const { error: historyError } = await supabase.from('historial_ubicaciones').insert({
-            usuario_id: userId,
-            latitud: filteredCoords.latitude,
-            longitud: filteredCoords.longitude,
-            precision: filteredCoords.accuracy,
-            velocidad: speedKmH,
-            bateria: battery.level,
-            actividad: detectedActivity,
-            created_at: new Date(capturedAt).toISOString(),
-          });
-          if (historyError) console.warn('No se pudo guardar el historial de ubicación:', historyError.message);
-          else historyLastCaptured.set(userId, { capturedAt, ...currentHistoryPoint });
+      // Subir puntos pendientes guardados mientras estuvo sin señal
+      await flushOfflineHistoryQueue();
+
+      // Enviar al historial de manera segura (o encolar si falla la inserción)
+      if (historyRecord) {
+        try {
+          const { error: historyError } = await supabase.from('historial_ubicaciones').insert(historyRecord);
+          if (historyError) {
+            console.warn('No se pudo guardar el historial de ubicación, encolando offline:', historyError.message);
+            await enqueueOfflineHistoryRecord(historyRecord);
+          }
+          historyLastCaptured.set(userId, { capturedAt, ...currentHistoryPoint });
+        } catch (histErr) {
+          console.warn('No se pudo guardar el historial de ubicación, encolando offline:', histErr);
+          await enqueueOfflineHistoryRecord(historyRecord);
+          historyLastCaptured.set(userId, { capturedAt, ...currentHistoryPoint });
         }
-      } catch (histErr) {
-        console.warn('No se pudo guardar el historial de ubicación:', histErr);
       }
     }
   } catch (err) {
