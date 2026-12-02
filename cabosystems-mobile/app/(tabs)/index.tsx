@@ -18,6 +18,7 @@ import {
   UIManager,
 } from 'react-native';
 import * as FileSystem from 'expo-file-system/legacy';
+import NetInfo from '@react-native-community/netinfo';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { FlashList } from '@shopify/flash-list';
 import {
@@ -823,6 +824,23 @@ export default function DashboardScreen() {
         setLoading(true);
       }
       setError(null);
+      const net = await NetInfo.fetch().catch(() => null);
+      if (net?.isConnected === false || net?.isInternetReachable === false) {
+        const offlineTasks = await listOfflineTasks();
+        if (version === requestVersion.current) {
+          if (offlineTasks.length > 0) {
+            taskDataCache = { owner: profile.id, items: offlineTasks };
+            setTaskData(taskDataCache);
+            setError(null);
+          } else if (taskData.items.length === 0) {
+            setError(tr('No se pudieron cargar las tareas'));
+          }
+          setLoading(false);
+          setRefreshing(false);
+          markMainReady();
+        }
+        return;
+      }
       try {
         const [, tsks] = await Promise.all([
           refreshProjects(),

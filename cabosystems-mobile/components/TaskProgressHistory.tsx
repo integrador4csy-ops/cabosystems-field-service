@@ -2,6 +2,7 @@ import { Image } from 'expo-image';
 import React, { useEffect, useState } from 'react';
 import { ActivityIndicator, Linking, Pressable, StyleSheet, Text, View } from 'react-native';
 import { Camera } from 'lucide-react-native';
+import NetInfo from '@react-native-community/netinfo';
 import { getTaskProgressHistory, type TaskProgressActivity } from '@/lib/api';
 import { readOfflineTaskBundle } from '@/lib/assignedTaskOfflineStore';
 import { useTranslation } from '@/lib/i18n';
@@ -48,24 +49,40 @@ export function TaskProgressHistory({ taskId, version }: { taskId: string; versi
       setError(false);
       return;
     }
-    let active = true; setLoading(true); setError(false);
-    void getTaskProgressHistory(taskId)
-      .then(value => {
+    let active = true;
+    setLoading(true);
+    setError(false);
+
+    void (async () => {
+      const offline = await readOfflineTaskBundle(taskId);
+      if (!active) return;
+      const hasOffline = Boolean(offline?.progress);
+      if (offline?.progress) {
+        setRows(offline.progress);
+        setLoading(false);
+      }
+
+      const net = await NetInfo.fetch().catch(() => null);
+      if (!active) return;
+      if (net?.isConnected === false || net?.isInternetReachable === false) {
+        if (!hasOffline) setError(true);
+        setLoading(false);
+        return;
+      }
+
+      try {
+        const value = await getTaskProgressHistory(taskId);
         if (active) {
           setCachedHistory(taskId, version, value);
           setRows(value);
-        }
-      })
-      .catch(async () => {
-        const offline = await readOfflineTaskBundle(taskId);
-        if (active && offline?.progress) {
-          setRows(offline.progress);
           setError(false);
-        } else if (active) {
-          setError(true);
         }
-      })
-      .finally(() => { if (active) setLoading(false); });
+      } catch {
+        if (active && !hasOffline) setError(true);
+      } finally {
+        if (active) setLoading(false);
+      }
+    })();
     return () => { active = false; };
   }, [taskId, version, retry]);
   return <View style={styles.section}><Text style={styles.heading}>{tr('Historial de avances')}</Text>{loading ? <ActivityIndicator color="#f78c26" style={styles.loader} /> : error ? <View style={styles.retryRow}><Text style={styles.empty}>{tr('No se pudo cargar el historial.')}</Text><Pressable style={styles.retry} onPress={() => setRetry(value => value + 1)} accessibilityRole="button"><Text style={styles.retryText}>{tr('Reintentar')}</Text></Pressable></View> : rows.length === 0 ? <Text style={styles.empty}>{tr('Aún no hay avances registrados.')}</Text> : <View style={styles.list}>{rows.map(row => <View key={row.id} style={styles.item}><View style={styles.meta}><Text style={styles.actor}>{row.actor_name}</Text><Text style={styles.date}>{new Intl.DateTimeFormat(getLocale(), { dateStyle:'medium', timeStyle:'short', timeZone:'America/Mazatlan' }).format(new Date(row.captured_at))}</Text></View><Text style={styles.action}>{activityLabel(row,tr)}</Text>{row.comentario ? <Text style={styles.comment}>{row.comentario}</Text> : null}{row.evidence_url ? <Pressable style={styles.evidence} onPress={() => void Linking.openURL(row.evidence_url!)} accessibilityRole="button" accessibilityLabel={tr('Abrir evidencia')}><Image source={{ uri: row.evidence_url }} style={styles.image} contentFit="cover" cachePolicy="memory-disk" transition={150} /><View style={styles.evidenceLabel}><Camera size={14} color="#f78c26" /><Text style={styles.evidenceText}>{tr('Abrir evidencia')}</Text></View></Pressable> : null}</View>)}</View>}</View>;

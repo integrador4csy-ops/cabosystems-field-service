@@ -2,6 +2,20 @@ import type { ChatGroup, ChatMessage } from '@/types/database';
 import { chatDatabase, type HistoryProgress } from './chatDatabase';
 import { getChatPins, getGroupMessagePage } from './chatApi';
 import { persistChatRoom, persistChatPage, loadChatRoom } from './chatRoomCache';
+import { getGroupSkipMediaSave, resolveCachedChatImageUri } from './chatOfflineQueue';
+
+function precacheRoomImages(groupId: string, messages: ChatMessage[], active: () => boolean): void {
+  const images = messages.filter((m) => m.tipo === 'imagen' && typeof m.media_url === 'string' && m.media_url.startsWith('http'));
+  if (images.length === 0) return;
+  void (async () => {
+    const skip = await getGroupSkipMediaSave(groupId).catch(() => false);
+    if (skip || !active()) return;
+    for (const msg of images) {
+      if (!active()) return;
+      await resolveCachedChatImageUri(groupId, msg.id, msg.media_url!, false).catch(() => {});
+    }
+  })();
+}
 
 const pending = new Map<string, Promise<void>>();
 const PAGE_SIZE = 100;
@@ -17,6 +31,7 @@ export async function syncChatRoom(userId: string, group: ChatGroup, active: () 
     const [head, pins] = await Promise.all([getGroupMessagePage(group.id), getChatPins(group.id)]);
     if (!active()) return;
     await persistChatRoom(userId, { group: { ...group, ultimo_mensaje: head[0] ?? null }, pins, messages: [...head].reverse() });
+    precacheRoomImages(group.id, head, active);
     if (headOnly) { if (active()) await loadChatRoom(userId, group.id); return; }
     let progress: HistoryProgress;
     if (stored?.progress && !stored.progress.complete) {
@@ -37,12 +52,14 @@ export async function syncChatRoom(userId: string, group: ChatGroup, active: () 
       progress = { run: `${Date.now()}-${Math.random().toString(36).slice(2)}`, upper: head[0] ? cursor(head[0]) : undefined,
         before: head.length ? cursor(head[head.length - 1]) : undefined, complete: head.length < PAGE_SIZE };
       await persistChatPage(userId, group.id, head, progress);
+      precacheRoomImages(group.id, head, active);
     }
     while (active() && !progress.complete) {
       const page = await getGroupMessagePage(group.id, progress.before);
       if (!active()) return;
       progress = { ...progress, before: page.length ? cursor(page[page.length - 1]) : progress.before, complete: page.length < PAGE_SIZE };
       await persistChatPage(userId, group.id, page, progress);
+      precacheRoomImages(group.id, page, active);
     }
     if (active()) await loadChatRoom(userId, group.id);
   })();

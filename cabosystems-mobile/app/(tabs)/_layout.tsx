@@ -32,6 +32,7 @@ import { startChatBackgroundSync } from '@/lib/chatBackgroundSync';
 import { restoreChatRooms } from '@/lib/chatRoomCache';
 import { preloadAgendaData } from '@/lib/agendaWindowService';
 import { preloadUsersData } from './users';
+import { preloadMainTasks } from './index';
 import { TrackingMapLayer } from './maps';
 import { ConnectedTabBarProvider, ConnectedTabBackground, ConnectedTabButton, ConnectedTabIcon, ConnectedTabLabel, useTabSelect } from '@/components/ConnectedTabBar';
 
@@ -254,6 +255,15 @@ function PreparedTabLayout() {
   }, [trackingWarm, mainReady, tabOrder]);
 
   useEffect(() => {
+    if (!profile?.activo || !profile.id) return;
+    const owner = profile.id;
+    const timer = setTimeout(() => {
+      void preloadMainTasks(owner);
+    }, 1500);
+    return () => clearTimeout(timer);
+  }, [profile?.id, profile?.activo]);
+
+  useEffect(() => {
     if (!mainReady || !profile?.activo || !profile.id) return;
     const owner = profile.id;
     const stop = prepareTabs([
@@ -263,6 +273,7 @@ function PreparedTabLayout() {
     ], 2);
     return stop;
   }, [mainReady, profile?.id, profile?.activo, isAdmin, router]);
+
   useEffect(() => {
     if (!mainReady || !profile?.activo || !profile.id) return;
     const owner = profile.id;

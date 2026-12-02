@@ -11,6 +11,7 @@ import {
   Alert, AppState,
 } from 'react-native';
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
+import NetInfo from '@react-native-community/netinfo';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   Play,
@@ -116,13 +117,31 @@ export default function TaskDetailScreen() {
   const load = useCallback(async () => {
     if (!id) return;
     const sequence = ++request.current;
+    let hasLocalTask = false;
     setTask(current => {
       if (current?.id !== id) {
         setLoading(true);
         return null;
       }
+      hasLocalTask = true;
       return current;
     });
+
+    const offline = await readOfflineTaskBundle(id);
+    if (sequence !== request.current) return;
+    if (offline?.task) {
+      hasLocalTask = true;
+      setTask(offline.task);
+      setLoading(false);
+    }
+
+    const net = await NetInfo.fetch().catch(() => null);
+    if (sequence !== request.current) return;
+    if (net?.isConnected === false || net?.isInternetReachable === false) {
+      setLoading(false);
+      return;
+    }
+
     try {
       const data = await getTaskById(id);
       const permissions = await getTaskPermissions(id);
@@ -143,18 +162,14 @@ export default function TaskDetailScreen() {
           Alert.alert(tr('No se encontró la tarea'), tr('La tarea fue eliminada o no tienes acceso para verla.'), [{ text: 'OK', onPress: () => router.back() }]);
           return;
         }
-        const offline = await readOfflineTaskBundle(id);
-        if (offline && sequence === request.current) {
-          setTask(offline.task);
-          return;
-        }
+        if (hasLocalTask) return;
         console.error('Task load error:', e);
         Alert.alert(tr("Error"), tr("No se pudo cargar la tarea"));
       }
     } finally {
       if (sequence === request.current) setLoading(false);
     }
-  }, [id, tr]);
+  }, [id, profile?.id, router, tr]);
 
   useFocusEffect(useCallback(() => {
     void load();
