@@ -239,8 +239,9 @@ export function computeAdaptivePlaybackProgress(
     const segDist = haversineDistanceMeters(a, b);
     const avgSegSpeed = ((a.speedKmH || 0) + (b.speedKmH || 0)) / 2;
     const isStationary =
-      (a.actividad === 'detenido' && b.actividad === 'detenido' && avgSegSpeed < 2) ||
-      (segDist < 2 && segTime >= 60_000);
+      segDist < 25 &&
+      ((a.actividad === 'detenido' && b.actividad === 'detenido' && avgSegSpeed < 2) ||
+        (segDist < 2 && segTime >= 60_000));
 
     let segPlaybackMs: number;
     if (isStationary) {
@@ -474,7 +475,7 @@ export async function snapTimelineBySegments(
     const prev = timeline[i - 1];
     const pt = timeline[i];
     const dist = haversineDistanceMeters(prev, pt);
-    const isStepMoving = dist >= 25 && !(prev.actividad === 'detenido' && pt.actividad === 'detenido');
+    const isStepMoving = dist >= 25;
 
     if (i === 1) {
       currentMoving = isStepMoving;

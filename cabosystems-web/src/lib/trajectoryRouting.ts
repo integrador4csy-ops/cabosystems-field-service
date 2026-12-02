@@ -280,8 +280,9 @@ export function computeAdaptivePlaybackProgress(
     const segDist = haversineDistanceMeters(a, b);
     const avgSegSpeed = ((a.speedKmH || 0) + (b.speedKmH || 0)) / 2;
     const isStationary =
-      (a.actividad === 'detenido' && b.actividad === 'detenido' && avgSegSpeed < 2) ||
-      (segDist < 2 && segTime >= 60_000);
+      segDist < 25 &&
+      ((a.actividad === 'detenido' && b.actividad === 'detenido' && avgSegSpeed < 2) ||
+        (segDist < 2 && segTime >= 60_000));
 
     let segPlaybackMs: number;
     if (isStationary) {
@@ -527,7 +528,8 @@ export async function snapTimelineBySegments(
     const prev = timeline[i - 1];
     const pt = timeline[i];
     const dist = haversineDistanceMeters(prev, pt);
-    const isStepMoving = dist >= 25 && !(prev.actividad === 'detenido' && pt.actividad === 'detenido');
+    // Any hop >= 25 m is real movement, even if both stop endpoints were marked 'detenido'
+    const isStepMoving = dist >= 25;
 
     if (i === 1) {
       currentMoving = isStepMoving;
@@ -673,19 +675,27 @@ export function alignTimestampsToSnappedPath(
     const spanDist = cumDist[sB] - cumDist[sA];
     const startTime = Math.max(aligned[aligned.length - 1].time, origA.time);
     const endTime = Math.max(startTime, origB.time);
-    const sSpeedA = origA.speedKmH || 0;
-    const sSpeedB = origB.speedKmH || 0;
+    const spanHours = (endTime - startTime) / 3_600_000;
+    const derivedSpanKmH = spanHours > 0.001 ? Math.min(120, Math.round((spanDist / 1000 / spanHours) * 10) / 10) : 35;
+    const sSpeedA = (origA.speedKmH || 0) > 1 ? (origA.speedKmH || 0) : derivedSpanKmH;
+    const sSpeedB = (origB.speedKmH || 0) > 1 ? (origB.speedKmH || 0) : derivedSpanKmH;
 
     for (let s = sA + 1; s <= sB; s += 1) {
       const frac = spanDist > 0.5 ? (cumDist[s] - cumDist[sA]) / spanDist : (s - sA) / (sB - sA);
       const t = Math.round(startTime + (endTime - startTime) * frac);
       const prevTime = aligned[aligned.length - 1].time;
+      const interpSpeed = Math.round((sSpeedA + (sSpeedB - sSpeedA) * frac) * 10) / 10;
+      const rawAct = frac < 0.5 ? (origA.actividad ?? origB.actividad ?? null) : (origB.actividad ?? origA.actividad ?? null);
+      const resolvedAct =
+        spanDist >= 25 && (rawAct === null || rawAct === 'detenido')
+          ? (interpSpeed >= 12 ? 'conduciendo' : 'caminando')
+          : rawAct;
       aligned.push({
         lat: snapped[s].lat,
         lng: snapped[s].lng,
         time: Math.max(prevTime, t),
-        speedKmH: Math.round((sSpeedA + (sSpeedB - sSpeedA) * frac) * 10) / 10,
-        actividad: frac < 0.5 ? (origA.actividad ?? origB.actividad ?? null) : (origB.actividad ?? origA.actividad ?? null),
+        speedKmH: interpSpeed,
+        actividad: resolvedAct,
       });
     }
     prevOrigIdx = j;
