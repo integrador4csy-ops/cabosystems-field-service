@@ -35,7 +35,7 @@ export function shouldRecordLocationHistory(
   if (capturedAt <= prevTime) return false;
 
   const elapsed = capturedAt - prevTime;
-  const baseInterval = speedKmH >= 2.5 ? 30_000 : 120_000;
+  const baseInterval = speedKmH >= 5 ? 15_000 : speedKmH >= 2.5 ? 30_000 : 120_000;
   if (elapsed >= baseInterval) return true;
 
   // Capture sharp turns and longer stretches while driving/walking cleanly (>= 6s cooldown)
@@ -54,14 +54,14 @@ export function shouldRecordLocationHistory(
       current!.latitude!,
       current!.longitude!
     );
-    if (distance >= 120) return true;
+    if (distance >= 70) return true;
 
     if (
       typeof previous.heading === 'number' &&
       Number.isFinite(previous.heading) &&
       typeof current?.heading === 'number' &&
       Number.isFinite(current.heading) &&
-      distance >= 35 &&
+      distance >= 30 &&
       headingDeltaDegrees(previous.heading, current.heading) >= 25
     ) {
       return true;

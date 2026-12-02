@@ -401,6 +401,49 @@ export function analyzeLocationHistory(
   flushStopCluster();
   flushMovement();
 
+  // Anchor timelinePath to exact stop start/end times and centroids so playback
+  // matches the sidebar stop cards down to the exact arrival/departure minute.
+  const stops = events.filter((ev): ev is HistoryStop => ev.type === 'stop');
+  let syncedTimelinePath = timelinePath;
+  if (stops.length > 0 && timelinePath.length > 0) {
+    const anchored: TimedHistoryPoint[] = [];
+    let stopCursor = 0;
+    for (const pt of timelinePath) {
+      while (stopCursor < stops.length && pt.time > stops[stopCursor].endTime) {
+        const stop = stops[stopCursor];
+        const last = anchored[anchored.length - 1];
+        if (!last || last.time < stop.startTime) {
+          anchored.push({ lat: stop.lat, lng: stop.lng, time: stop.startTime, speedKmH: 0, actividad: 'detenido' });
+        }
+        if (stop.endTime > stop.startTime && (!anchored[anchored.length - 1] || anchored[anchored.length - 1].time < stop.endTime)) {
+          anchored.push({ lat: stop.lat, lng: stop.lng, time: stop.endTime, speedKmH: 0, actividad: 'detenido' });
+        }
+        stopCursor += 1;
+      }
+      const activeStop = stops[stopCursor];
+      if (activeStop && pt.time >= activeStop.startTime && pt.time <= activeStop.endTime) {
+        const last = anchored[anchored.length - 1];
+        if (!last || last.lat !== activeStop.lat || last.lng !== activeStop.lng || last.time < activeStop.startTime) {
+          anchored.push({ lat: activeStop.lat, lng: activeStop.lng, time: activeStop.startTime, speedKmH: 0, actividad: 'detenido' });
+        }
+        continue;
+      }
+      anchored.push(pt);
+    }
+    while (stopCursor < stops.length) {
+      const stop = stops[stopCursor];
+      const last = anchored[anchored.length - 1];
+      if (!last || last.time < stop.startTime) {
+        anchored.push({ lat: stop.lat, lng: stop.lng, time: stop.startTime, speedKmH: 0, actividad: 'detenido' });
+      }
+      if (stop.endTime > stop.startTime && (!anchored[anchored.length - 1] || anchored[anchored.length - 1].time < stop.endTime)) {
+        anchored.push({ lat: stop.lat, lng: stop.lng, time: stop.endTime, speedKmH: 0, actividad: 'detenido' });
+      }
+      stopCursor += 1;
+    }
+    syncedTimelinePath = anchored;
+  }
+
   // Compute daily totals
   let totalDistanceMeters = 0;
   let totalMovingTimeMs = 0;
@@ -431,6 +474,6 @@ export function analyzeLocationHistory(
     lastTimestamp: sorted[sorted.length - 1].time,
     events,
     fullPath,
-    timelinePath,
+    timelinePath: syncedTimelinePath,
   };
 }

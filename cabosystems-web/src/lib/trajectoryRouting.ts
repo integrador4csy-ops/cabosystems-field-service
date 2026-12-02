@@ -463,10 +463,86 @@ export async function snapPathToRoads(points: LatLngPoint[]): Promise<{ coordina
       cacheInsert(snapCache, cacheKey, routed);
       return { coordinates: routed, matched: true };
     }
+
+    const googleSnapped = await fetchGoogleSnappedSegment(downsampleForMatch(points, 25));
+    if (googleSnapped && googleSnapped.length >= 2) {
+      cacheInsert(snapCache, cacheKey, googleSnapped);
+      return { coordinates: googleSnapped, matched: true };
+    }
     return { coordinates: points, matched: false };
   } catch {
+    const googleSnapped = await fetchGoogleSnappedSegment(downsampleForMatch(points, 25)).catch(() => null);
+    if (googleSnapped && googleSnapped.length >= 2) {
+      cacheInsert(snapCache, cacheKey, googleSnapped);
+      return { coordinates: googleSnapped, matched: true };
+    }
     return { coordinates: points, matched: false };
   }
+}
+
+export async function snapTimelineBySegments(
+  timeline: TimedLatLngPoint[]
+): Promise<{ timeline: TimedLatLngPoint[]; matched: boolean }> {
+  if (timeline.length < 2) return { timeline, matched: false };
+
+  // Split into contiguous moving trips and stationary dwells so each trip snaps independently
+  type Segment = { moving: boolean; points: TimedLatLngPoint[] };
+  const segments: Segment[] = [];
+  let current: TimedLatLngPoint[] = [timeline[0]];
+  let currentMoving = false;
+
+  for (let i = 1; i < timeline.length; i += 1) {
+    const prev = timeline[i - 1];
+    const pt = timeline[i];
+    const dist = haversineDistanceMeters(prev, pt);
+    const isStepMoving = dist >= 25 && !(prev.actividad === 'detenido' && pt.actividad === 'detenido');
+
+    if (i === 1) {
+      currentMoving = isStepMoving;
+      current.push(pt);
+      continue;
+    }
+
+    if (isStepMoving === currentMoving) {
+      current.push(pt);
+    } else {
+      segments.push({ moving: currentMoving, points: current });
+      currentMoving = isStepMoving;
+      // Include transition boundary point so each moving trip starts/ends at exact stop coordinates
+      current = [prev, pt];
+    }
+  }
+  segments.push({ moving: currentMoving, points: current });
+
+  const stitched: TimedLatLngPoint[] = [];
+  let anyMatched = false;
+
+  for (const seg of segments) {
+    let segPoints = seg.points;
+    if (seg.moving && seg.points.length >= 2) {
+      const result = await snapPathToRoads(seg.points);
+      if (result.matched && result.coordinates.length >= 2) {
+        segPoints = alignTimestampsToSnappedPath(seg.points, result.coordinates);
+        anyMatched = true;
+      }
+    }
+
+    for (const pt of segPoints) {
+      const last = stitched[stitched.length - 1];
+      if (!last) {
+        stitched.push(pt);
+        continue;
+      }
+      if (pt.time < last.time) continue;
+      if (pt.time === last.time && haversineDistanceMeters(last, pt) < 3) continue;
+      stitched.push(pt);
+    }
+  }
+
+  return {
+    timeline: stitched.length >= 2 ? stitched : timeline,
+    matched: anyMatched,
+  };
 }
 
 export function alignTimestampsToSnappedPath(
@@ -584,6 +660,48 @@ export function alignTimestampsToSnappedPath(
   }
 
   return aligned;
+}
+
+async function fetchGoogleSnappedSegment(waypoints: LatLngPoint[]): Promise<LatLngPoint[] | null> {
+  if (waypoints.length < 2) return null;
+  const gMaps = (globalThis as { google?: typeof google }).google?.maps;
+  if (!gMaps?.DirectionsService) return null;
+
+  const origin = waypoints[0];
+  const destination = waypoints[waypoints.length - 1];
+  const middle = waypoints.slice(1, -1).slice(0, 23).map((pt) => ({ location: pt, stopover: false }));
+
+  return new Promise((resolve) => {
+    try {
+      const service = new gMaps.DirectionsService();
+      service.route(
+        {
+          origin,
+          destination,
+          waypoints: middle,
+          travelMode: gMaps.TravelMode.DRIVING,
+        },
+        (result, status) => {
+          if (status !== gMaps.DirectionsStatus.OK || !result?.routes?.length) {
+            resolve(null);
+            return;
+          }
+          const overview = result.routes[0].overview_path || [];
+          const coords: LatLngPoint[] = [];
+          for (const pt of overview) {
+            const next = { lat: pt.lat(), lng: pt.lng() };
+            const prev = coords[coords.length - 1];
+            if (!prev || haversineDistanceMeters(prev, next) >= 3) {
+              coords.push(next);
+            }
+          }
+          resolve(coords.length >= 2 ? coords : null);
+        }
+      );
+    } catch {
+      resolve(null);
+    }
+  });
 }
 
 async function fetchGoogleRoute(origin: LatLngPoint, destination: LatLngPoint): Promise<PredictedRoute | null> {

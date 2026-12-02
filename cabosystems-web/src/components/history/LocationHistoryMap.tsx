@@ -5,10 +5,10 @@ import { loadGoogleMaps } from '../../lib/googleMapsLoader';
 import type { HistoryTimelineEvent, HistoryStop, HistoryMovement, TimedHistoryPoint } from '../../lib/locationHistoryAnalytics';
 import { formatTimeOfDay, formatDurationMs } from '../../lib/locationHistoryAnalytics';
 import {
-  alignTimestampsToSnappedPath,
   computeAdaptivePlaybackProgress,
   interpolateAlongTimedPath,
   snapPathToRoads,
+  snapTimelineBySegments,
 } from '../../lib/trajectoryRouting';
 
 interface LocationHistoryMapProps {
@@ -127,10 +127,9 @@ export const LocationHistoryMap: React.FC<LocationHistoryMapProps> = ({
 
     if (timelinePath.length < 2) return;
     let cancelled = false;
-    void snapPathToRoads(timelinePath).then((result) => {
+    void snapTimelineBySegments(timelinePath).then((result) => {
       if (cancelled || !result.matched) return;
-      const aligned = alignTimestampsToSnappedPath(timelinePath, result.coordinates);
-      setSnappedTimeline(aligned);
+      setSnappedTimeline(result.timeline);
     });
     return () => {
       cancelled = true;
