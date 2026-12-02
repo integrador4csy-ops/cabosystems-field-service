@@ -218,39 +218,60 @@ export function computeAdaptivePlaybackProgress(
   }
 
   const clamped = Math.max(0, Math.min(maxProgress, currentProgress));
-  const targetTime = startTime + totalSpan * (clamped / maxProgress);
+  let currentTime = startTime + totalSpan * (clamped / maxProgress);
   let idx = 0;
-  while (idx < maxProgress - 1 && points[idx + 1].time < targetTime) {
+  while (idx < maxProgress - 1 && points[idx + 1].time <= currentTime) {
     idx += 1;
   }
-
-  const a = points[idx];
-  const b = points[idx + 1];
-  const segTime = Math.max(1, b.time - a.time);
-  const segDist = haversineDistanceMeters(a, b);
 
   let totalMovingDist = 0;
   for (let i = 1; i < points.length; i += 1) {
     const d = haversineDistanceMeters(points[i - 1], points[i]);
     if (d >= 10) totalMovingDist += d;
   }
+  const totalMovingMs = estimatePlaybackDurationMs(points);
 
-  let segPlaybackMs: number;
-  const avgSegSpeed = ((a.speedKmH || 0) + (b.speedKmH || 0)) / 2;
-  const isStationary = segDist < 10 || a.actividad === 'detenido' && b.actividad === 'detenido' && avgSegSpeed < 2;
-  if (isStationary) {
-    segPlaybackMs = Math.min(2_200, Math.max(400, (segTime / 3_600_000) * 350));
-  } else {
-    const totalMovingMs = estimatePlaybackDurationMs(points);
-    const derivedSpeed = segTime > 0 ? (segDist / (segTime / 3_600_000)) : 35;
-    const effectiveSpeed = avgSegSpeed > 1 ? avgSegSpeed : derivedSpeed;
-    const speedFactor = Math.max(0.55, Math.min(2.2, effectiveSpeed / 40));
-    const baseSegMs = totalMovingDist > 1 ? totalMovingMs * (segDist / totalMovingDist) : totalMovingMs;
-    segPlaybackMs = Math.max(120, baseSegMs / speedFactor);
+  let remainingFrameMs = Math.max(0, dtFrameMs * speed);
+  let steps = 0;
+  while (remainingFrameMs > 0.001 && idx < maxProgress && steps < 64) {
+    steps += 1;
+    const a = points[idx];
+    const b = points[idx + 1];
+    const segTime = b.time - a.time;
+    if (segTime <= 0) {
+      idx += 1;
+      continue;
+    }
+
+    const segDist = haversineDistanceMeters(a, b);
+    const avgSegSpeed = ((a.speedKmH || 0) + (b.speedKmH || 0)) / 2;
+    const isStationary = segDist < 10 || (a.actividad === 'detenido' && b.actividad === 'detenido' && avgSegSpeed < 2);
+
+    let segPlaybackMs: number;
+    if (isStationary) {
+      segPlaybackMs = Math.min(2_200, Math.max(400, (segTime / 3_600_000) * 350));
+    } else {
+      const derivedSpeed = segTime > 0 ? (segDist / (segTime / 3_600_000)) : 35;
+      const effectiveSpeed = avgSegSpeed > 1 ? avgSegSpeed : derivedSpeed;
+      const speedFactor = Math.max(0.55, Math.min(2.2, effectiveSpeed / 40));
+      const baseSegMs = totalMovingDist > 1 ? totalMovingMs * (segDist / totalMovingDist) : totalMovingMs;
+      segPlaybackMs = Math.max(8, baseSegMs / speedFactor);
+    }
+
+    const remainingSegTime = Math.max(0, b.time - currentTime);
+    const msNeeded = (remainingSegTime / segTime) * segPlaybackMs;
+    if (remainingFrameMs <= msNeeded) {
+      currentTime += (remainingFrameMs / segPlaybackMs) * segTime;
+      remainingFrameMs = 0;
+      break;
+    }
+
+    currentTime = b.time;
+    remainingFrameMs -= msNeeded;
+    idx += 1;
   }
 
-  const dtTime = (segTime / segPlaybackMs) * dtFrameMs * speed;
-  return Math.min(maxProgress, clamped + (dtTime / totalSpan) * maxProgress);
+  return Math.min(maxProgress, ((currentTime - startTime) / totalSpan) * maxProgress);
 }
 
 export function interpolateAlongTimedPath(
@@ -453,56 +474,101 @@ export function alignTimestampsToSnappedPath(
     return [{ lat: snapped[0].lat, lng: snapped[0].lng, time: original[0].time }];
   }
 
-  // Match each snapped road point chronologically to its nearest original GPS point
-  // so arrival/departure times match the real timeline.
-  const aligned: TimedLatLngPoint[] = [];
-  let cursor = 0;
+  const cumDist: number[] = [0];
+  for (let i = 1; i < snapped.length; i += 1) {
+    cumDist.push(cumDist[i - 1] + haversineDistanceMeters(snapped[i - 1], snapped[i]));
+  }
 
-  for (let i = 0; i < snapped.length; i += 1) {
-    const pt = snapped[i];
-    if (i === 0) {
-      aligned.push({
-        lat: pt.lat,
-        lng: pt.lng,
-        time: original[0].time,
-        speedKmH: original[0].speedKmH,
-        actividad: original[0].actividad,
-      });
+  const snappedIdxForOrig: number[] = new Array(original.length).fill(0);
+  let sCursor = 0;
+  for (let j = 0; j < original.length; j += 1) {
+    if (j === 0) {
+      snappedIdxForOrig[j] = 0;
+      continue;
+    }
+    if (j === original.length - 1) {
+      snappedIdxForOrig[j] = snapped.length - 1;
+      continue;
+    }
+    if (haversineDistanceMeters(original[j], original[j - 1]) < 20) {
+      snappedIdxForOrig[j] = sCursor;
+      continue;
+    }
+    let bestIdx = sCursor;
+    let bestDist = haversineDistanceMeters(original[j], snapped[sCursor]);
+    const maxSearch = Math.min(snapped.length - 1, sCursor + Math.max(35, Math.ceil(snapped.length * 0.45)));
+    for (let s = sCursor + 1; s <= maxSearch; s += 1) {
+      const d = haversineDistanceMeters(original[j], snapped[s]);
+      if (d < bestDist) {
+        bestDist = d;
+        bestIdx = s;
+      }
+    }
+    sCursor = bestIdx;
+    snappedIdxForOrig[j] = bestIdx;
+  }
+
+  const aligned: TimedLatLngPoint[] = [
+    {
+      lat: snapped[0].lat,
+      lng: snapped[0].lng,
+      time: original[0].time,
+      speedKmH: original[0].speedKmH,
+      actividad: original[0].actividad,
+    },
+  ];
+
+  let prevOrigIdx = 0;
+  for (let j = 1; j < original.length; j += 1) {
+    const sA = snappedIdxForOrig[prevOrigIdx];
+    const sB = snappedIdxForOrig[j];
+    const origA = original[prevOrigIdx];
+    const origB = original[j];
+
+    if (sB === sA) {
+      if (origB.time > aligned[aligned.length - 1].time) {
+        const lastPt = aligned[aligned.length - 1];
+        if (
+          aligned.length >= 2 &&
+          aligned[aligned.length - 2].lat === lastPt.lat &&
+          aligned[aligned.length - 2].lng === lastPt.lng
+        ) {
+          lastPt.time = origB.time;
+          lastPt.speedKmH = origB.speedKmH ?? 0;
+          lastPt.actividad = origB.actividad ?? 'detenido';
+        } else {
+          aligned.push({
+            lat: snapped[sB].lat,
+            lng: snapped[sB].lng,
+            time: origB.time,
+            speedKmH: origB.speedKmH ?? 0,
+            actividad: origB.actividad ?? 'detenido',
+          });
+        }
+      }
+      prevOrigIdx = j;
       continue;
     }
 
-    let bestIdx = cursor;
-    let bestDist = haversineDistanceMeters(pt, original[cursor]);
-    const maxLookahead = Math.min(original.length - 1, cursor + Math.max(12, Math.ceil(original.length * 0.35)));
-    for (let j = cursor + 1; j <= maxLookahead; j += 1) {
-      const d = haversineDistanceMeters(pt, original[j]);
-      if (d <= bestDist) {
-        bestDist = d;
-        bestIdx = j;
-      }
-    }
-    cursor = bestIdx;
-    const prevTime = aligned[aligned.length - 1].time;
-    const matchedTime = Math.max(prevTime, original[bestIdx].time);
-    aligned.push({
-      lat: pt.lat,
-      lng: pt.lng,
-      time: matchedTime,
-      speedKmH: original[bestIdx].speedKmH,
-      actividad: original[bestIdx].actividad,
-    });
-  }
+    const spanDist = cumDist[sB] - cumDist[sA];
+    const startTime = Math.max(aligned[aligned.length - 1].time, origA.time);
+    const endTime = Math.max(startTime, origB.time);
+    const sSpeedA = origA.speedKmH || 0;
+    const sSpeedB = origB.speedKmH || 0;
 
-  const lastOrig = original[original.length - 1];
-  const lastAligned = aligned[aligned.length - 1];
-  if (lastOrig.time > lastAligned.time) {
-    aligned.push({
-      lat: lastAligned.lat,
-      lng: lastAligned.lng,
-      time: lastOrig.time,
-      speedKmH: 0,
-      actividad: 'detenido',
-    });
+    for (let s = sA + 1; s <= sB; s += 1) {
+      const frac = spanDist > 0.5 ? (cumDist[s] - cumDist[sA]) / spanDist : (s - sA) / (sB - sA);
+      const t = Math.round(startTime + (endTime - startTime) * frac);
+      const prevTime = aligned[aligned.length - 1].time;
+      aligned.push({
+        lat: snapped[s].lat,
+        lng: snapped[s].lng,
+        time: Math.max(prevTime, t),
+        speedKmH: Math.round((sSpeedA + (sSpeedB - sSpeedA) * frac) * 10) / 10,
+        actividad: frac < 0.5 ? (origA.actividad ?? origB.actividad ?? null) : (origB.actividad ?? origA.actividad ?? null),
+      });
+    }
+    prevOrigIdx = j;
   }
 
   return aligned;
