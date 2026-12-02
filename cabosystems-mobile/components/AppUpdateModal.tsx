@@ -95,16 +95,16 @@ export default function AppUpdateModal({
         if (IntentLauncher && typeof IntentLauncher.startActivityAsync === 'function') {
           await IntentLauncher.startActivityAsync('android.intent.action.VIEW', {
             data: contentUri,
-            flags: 1, // FLAG_GRANT_READ_URI_PERMISSION
+            flags: 268435457, // FLAG_ACTIVITY_NEW_TASK | FLAG_GRANT_READ_URI_PERMISSION
             type: 'application/vnd.android.package-archive',
           });
           return;
         }
       } catch (err) {
-        console.warn('IntentLauncher failed, trying openURL:', err);
+        console.warn('IntentLauncher failed, falling back to browser download:', err);
       }
 
-      await Linking.openURL(contentUri);
+      await Linking.openURL(fallbackUrl);
     } catch (e) {
       console.warn('Could not launch APK installer:', e);
       await Linking.openURL(fallbackUrl);
