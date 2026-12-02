@@ -914,6 +914,8 @@ export const CreateTaskModal: React.FC<CreateTaskModalProps> = ({
                     value={dailyProjectId}
                     onChange={(event) => setDailyProjectId(event.target.value)}
                     disabled={loading}
+                    searchable
+                    searchPlaceholder={locale.startsWith('en') ? 'Search villa or project...' : 'Buscar villa o proyecto...'}
                     className="w-full text-xs font-medium text-slate-700"
                   >
                     <option value="">
