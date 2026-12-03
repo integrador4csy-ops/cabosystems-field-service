@@ -26,6 +26,7 @@ import { AgendaDateTimeField } from '../agenda/AgendaDateTimeField';
 import { TimeSelect15 } from '../agenda/AgendaScheduleChips';
 import { addOneHour, formatDateChip } from '../../lib/agendaDates';
 import { dateKey } from '../../lib/taskDates';
+import { canEditTask } from '../../lib/taskProgressAccess';
 import { createTask, updateTask, createSubtask, deleteSubtask, getFasesByProject, createFase } from '../../lib/projectsApi';
 import type { Proyecto, Tarea, Fase, Subtarea } from '../../types/projects';
 import type { Profile } from '../../types/fleet';
@@ -105,6 +106,7 @@ export const CreateTaskModal: React.FC<CreateTaskModalProps> = ({
   }, [staffDropdownOpen]);
 
   const { user, adminProfile } = useAdminAuth();
+  const isReadOnly = Boolean(taskToEdit && !canEditTask(taskToEdit, user?.id, adminProfile));
 
   const availableStaff = useMemo(() => {
     const list = staffList.filter((s) => s.rol !== 'admin');
@@ -316,6 +318,7 @@ export const CreateTaskModal: React.FC<CreateTaskModalProps> = ({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isReadOnly) return;
     setError(null);
 
     if (!titulo.trim()) {
@@ -423,7 +426,7 @@ export const CreateTaskModal: React.FC<CreateTaskModalProps> = ({
         ref={dialogRef}
         role="dialog"
         aria-modal="true"
-        aria-label={taskToEdit ? t("Editar Tarea") : t("Nueva Tarea")}
+        aria-label={isReadOnly ? t("Detalles de Tarea") : taskToEdit ? t("Editar Tarea") : t("Nueva Tarea")}
         tabIndex={-1}
         className="task-gcal-modal"
         onClick={(e) => e.stopPropagation()}
@@ -446,11 +449,12 @@ export const CreateTaskModal: React.FC<CreateTaskModalProps> = ({
 
         {/* Form */}
         <form onSubmit={handleSubmit} className="task-gcal-form">
+          <fieldset disabled={isReadOnly} className="contents">
           {/* Header: Title, Project badge & Status pills */}
           <div className="task-gcal-header">
             <div className="flex items-center gap-2 mb-1.5">
               <h3 className="text-sm font-semibold text-slate-800">
-                {taskToEdit ? t("Editar Tarea") : t("Nueva Tarea")}
+                {isReadOnly ? t("Detalles de Tarea") : taskToEdit ? t("Editar Tarea") : t("Nueva Tarea")}
               </h3>
               {!isDailyTask && currentProject && (
                 !taskToEdit && projectsList && projectsList.length > 1 ? (
@@ -1035,6 +1039,7 @@ export const CreateTaskModal: React.FC<CreateTaskModalProps> = ({
               </div>
             </div>
           </div>
+          </fieldset>
 
           {/* Footer Actions */}
           <footer className="task-gcal-footer">
@@ -1044,16 +1049,18 @@ export const CreateTaskModal: React.FC<CreateTaskModalProps> = ({
               onClick={onClose}
               className="task-gcal-btn-cancel"
             >
-              {t("Cancelar")}
+              {isReadOnly ? t("Cerrar") : t("Cancelar")}
             </button>
-            <button
-              type="submit"
-              disabled={loading}
-              className="task-gcal-btn-primary"
-            >
-              {loading && <Loader2 size={15} className="animate-spin" />}
-              <span>{taskToEdit ? t("Guardar Cambios") : t("Crear Tarea")}</span>
-            </button>
+            {!isReadOnly && (
+              <button
+                type="submit"
+                disabled={loading}
+                className="task-gcal-btn-primary"
+              >
+                {loading && <Loader2 size={15} className="animate-spin" />}
+                <span>{taskToEdit ? t("Guardar Cambios") : t("Crear Tarea")}</span>
+              </button>
+            )}
           </footer>
         </form>
       </div>

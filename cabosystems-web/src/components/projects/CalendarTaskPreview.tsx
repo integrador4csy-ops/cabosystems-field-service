@@ -1,7 +1,7 @@
 import { layoutViewport } from '../../lib/layoutViewport';
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { ArrowRight, CalendarDays, Flag, UserRound, X } from 'lucide-react';
+import { AlignLeft, ArrowRight, CalendarDays, Flag, UserRound, X } from 'lucide-react';
 import { useTranslation } from '../../context/LanguageContext';
 import { getTaskStatusLabel } from '../../lib/uiTranslations';
 import { parseDateKey } from '../../lib/taskDates';
@@ -138,7 +138,15 @@ export function CalendarTaskPreview({ task, projectLabel, onViewDetails }: { tas
         <div><dt><CalendarDays size={14} aria-hidden="true" />{t('Fecha programada')}</dt><dd>{task.fecha_programada ? parseDateKey(task.fecha_programada).toLocaleDateString(locale, { day: 'numeric', month: 'long', year: 'numeric' }) : t('Sin fecha')}</dd></div>
         <div><dt><UserRound size={14} aria-hidden="true" />{t('Responsable')}</dt><dd className="inline-flex items-center gap-1.5">{assigneeName && <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full overflow-hidden bg-orange-100 text-[9px] font-bold text-[#F78C26]">{task.profiles?.avatar_url ? <img src={task.profiles.avatar_url} alt="" className="h-full w-full object-cover" /> : assigneeInitial}</span>}<span>{assigneeName || t('Sin asignar')}</span></dd></div>
       </dl>
-      {task.descripcion && <p className="agenda-task-preview-description">{task.descripcion}</p>}
+      {task.descripcion && (
+        <div className="agenda-task-preview-description-block">
+          <div className="agenda-task-preview-description-label">
+            <AlignLeft size={13} aria-hidden="true" />
+            <span>{t('Descripción')}</span>
+          </div>
+          <p className="agenda-task-preview-description">{task.descripcion}</p>
+        </div>
+      )}
       {!!task.subtareas?.length && <ul className="agenda-task-preview-subtasks">{task.subtareas.map((subtask) => <li key={subtask.id}><input type="checkbox" checked={subtask.completada} readOnly tabIndex={-1} aria-label={subtask.titulo} /><span>{subtask.titulo}</span></li>)}</ul>}
       <footer><button type="button" className="workspace-primary" onClick={() => { close(); onViewDetails(); }}>{t('Ver detalles')}<ArrowRight size={16} aria-hidden="true" /></button></footer>
     </div>, document.body)}

@@ -11,9 +11,10 @@ interface TaskCalendarProps {
   projectLabels: Record<string, string>;
   onOpenDay: (day: string) => void;
   onCreateTask: (day: string) => void;
+  onEditTask: (task: Tarea) => void;
 }
 
-export function TaskCalendar({ tasks, selectedDate, projectLabels, onOpenDay, onCreateTask }: TaskCalendarProps) {
+export function TaskCalendar({ tasks, selectedDate, projectLabels, onOpenDay, onCreateTask, onEditTask }: TaskCalendarProps) {
   const { t, locale } = useTranslation();
   const weeks = useMemo(() => monthWorkWeeks(selectedDate), [selectedDate]);
   const byDate = useMemo(() => {
@@ -37,7 +38,7 @@ export function TaskCalendar({ tasks, selectedDate, projectLabels, onOpenDay, on
         const dateLabel = parseDateKey(day).toLocaleDateString(locale, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
         return <td key={day} className={`${day.slice(0, 7) !== month ? 'is-outside-month' : ''} ${day === today ? 'is-today' : ''} ${day === selectedDate ? 'is-selected' : ''}`}>
           <div className="agenda-month-day-heading"><button type="button" className="agenda-month-date" aria-label={t('Ver tareas del {date}', { date: dateLabel })} aria-current={day === today ? 'date' : undefined} onClick={() => onOpenDay(day)}>{parseDateKey(day).getDate()}</button><div className="agenda-day-actions">{items.length > 0 && <span className="agenda-count">{items.length}</span>}<button type="button" className="agenda-create-task" aria-label={t('Crear tarea para el {date}', { date: dateLabel })} onClick={() => onCreateTask(day)}><Plus size={16} aria-hidden="true" /></button></div></div>
-          <div className="agenda-month-tasks">{items.slice(0, 3).map((task) => <CalendarTaskPreview key={task.id} task={task} projectLabel={task.proyecto_id ? projectLabels[task.proyecto_id] : undefined} onViewDetails={() => onOpenDay(day)} />)}{items.length > 3 && <button type="button" className="agenda-month-more" onClick={() => onOpenDay(day)}>{t('Ver {count} más', { count: items.length - 3 })}</button>}</div>
+          <div className="agenda-month-tasks">{items.slice(0, 3).map((task) => <CalendarTaskPreview key={task.id} task={task} projectLabel={task.proyecto_id ? projectLabels[task.proyecto_id] : undefined} onViewDetails={() => onEditTask(task)} />)}{items.length > 3 && <button type="button" className="agenda-month-more" onClick={() => onOpenDay(day)}>{t('Ver {count} más', { count: items.length - 3 })}</button>}</div>
         </td>;
       })}</tr>)}</tbody>
     </table>
