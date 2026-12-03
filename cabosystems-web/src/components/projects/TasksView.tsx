@@ -334,7 +334,7 @@ export function TasksView() {
   return (
     <section
       className={`tasks-assigned-view operational-panel flex flex-col flex-1 min-h-0 overflow-hidden ${
-        view === 'list' ? 'max-w-3xl mx-auto w-full' : ''
+        view === 'list' ? 'max-w-5xl mx-auto w-full' : ''
       }`}
       aria-label={t('Tareas asignadas')}
     >
