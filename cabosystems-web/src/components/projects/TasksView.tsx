@@ -326,6 +326,11 @@ export function TasksView() {
     return projects.find((p) => p.id === taskToEdit.proyecto_id) || null;
   }, [taskToEdit, projects]);
 
+  const activeDetailTask = useMemo(() => {
+    if (!taskDetailToView) return null;
+    return tasks.find((item) => item.id === taskDetailToView.id) ?? taskDetailToView;
+  }, [tasks, taskDetailToView]);
+
   if (loading) {
     return (
       <div className="flex h-full items-center justify-center text-slate-500 gap-2">
@@ -740,13 +745,13 @@ export function TasksView() {
       )}
 
       {/* Read-only Task Detail Modal (for tasks not created by current user) */}
-      {taskDetailToView && (
+      {activeDetailTask && (
         <TaskCard
-          key={`detail-${taskDetailToView.id}`}
-          task={taskDetailToView}
-          projectLabel={taskDetailToView.proyecto_id ? projectLabels[taskDetailToView.proyecto_id] : 'General'}
+          key={`detail-${activeDetailTask.id}`}
+          task={activeDetailTask}
+          projectLabel={activeDetailTask.proyecto_id ? projectLabels[activeDetailTask.proyecto_id] : 'General'}
           showProject={true}
-          canProgress={canProgressTask(taskDetailToView, progressScope)}
+          canProgress={canProgressTask(activeDetailTask, progressScope)}
           onTaskUpdated={loadData}
           onEditTask={handleEditTask}
           staffList={fullStaff}
