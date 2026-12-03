@@ -69,6 +69,9 @@ interface TaskCardProps {
   selectionDisabled?: boolean;
   onToggleSelect?: () => void;
   onToggleSelectId?: (taskId: string) => void;
+  defaultDetailOpen?: boolean;
+  hideCard?: boolean;
+  onDetailClose?: () => void;
 }
 
 export const TaskCard: React.FC<TaskCardProps> = React.memo(({
@@ -87,6 +90,9 @@ export const TaskCard: React.FC<TaskCardProps> = React.memo(({
   selectionDisabled = false,
   onToggleSelect,
   onToggleSelectId,
+  defaultDetailOpen = false,
+  hideCard = false,
+  onDetailClose,
 }) => {
   const { t, locale } = useTranslation();
   const { user, adminProfile, isAdmin } = useAdminAuth();
@@ -107,12 +113,16 @@ export const TaskCard: React.FC<TaskCardProps> = React.memo(({
   const [newSubtaskTitle, setNewSubtaskTitle] = useState('');
   const [addingSubtask, setAddingSubtask] = useState(false);
   const [isAddingSubtask, setIsAddingSubtask] = useState(false);
-  const [detailOpen, setDetailOpen] = useState(false);
+  const [detailOpen, setDetailOpen] = useState(Boolean(defaultDetailOpen));
+  const closeDetail = () => {
+    setDetailOpen(false);
+    onDetailClose?.();
+  };
 
   useEffect(() => {
     if (!detailOpen) return;
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') setDetailOpen(false);
+      if (event.key === 'Escape') closeDetail();
     };
     document.addEventListener('keydown', onKeyDown);
     return () => document.removeEventListener('keydown', onKeyDown);
@@ -406,6 +416,7 @@ export const TaskCard: React.FC<TaskCardProps> = React.memo(({
 
   return (
     <>
+    {!hideCard && (
     <div
       id={`task-card-${task.id}`}
       tabIndex={-1}
@@ -774,12 +785,14 @@ export const TaskCard: React.FC<TaskCardProps> = React.memo(({
         </div>
         </div>
       </div>
+    </div>
+    )}
 
       {/* Task Detail Modal (Schedule-style card) */}
       {detailOpen && createPortal(
         <div
           className="fixed inset-0 z-[100] flex items-center justify-center bg-slate-900/45 p-4"
-          onClick={() => setDetailOpen(false)}
+          onClick={closeDetail}
         >
           <div
             role="dialog"
@@ -812,7 +825,7 @@ export const TaskCard: React.FC<TaskCardProps> = React.memo(({
                   <button
                     type="button"
                     onClick={() => {
-                      setDetailOpen(false);
+                      closeDetail();
                       onEditTask(task);
                     }}
                     className="flex h-8 w-8 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-500 hover:bg-slate-50 hover:text-slate-800 transition-colors cursor-pointer"
@@ -825,7 +838,7 @@ export const TaskCard: React.FC<TaskCardProps> = React.memo(({
                   <button
                     type="button"
                     onClick={() => {
-                      setDetailOpen(false);
+                      closeDetail();
                       void handleDeleteTask();
                     }}
                     disabled={isDeleting}
@@ -837,7 +850,7 @@ export const TaskCard: React.FC<TaskCardProps> = React.memo(({
                 )}
                 <button
                   type="button"
-                  onClick={() => setDetailOpen(false)}
+                  onClick={closeDetail}
                   className="flex h-8 w-8 items-center justify-center rounded-xl border border-[#F78C26]/70 bg-white text-slate-600 hover:bg-orange-50 transition-colors cursor-pointer"
                   aria-label={t("Cerrar")}
                 >
@@ -1057,7 +1070,6 @@ export const TaskCard: React.FC<TaskCardProps> = React.memo(({
         </div>,
         document.body
       )}
-    </div>
     {pendingProgress ? (
       <TaskProgressDialog
         title={task.titulo}

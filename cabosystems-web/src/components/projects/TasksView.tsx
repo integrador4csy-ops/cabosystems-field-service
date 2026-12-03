@@ -82,6 +82,7 @@ export function TasksView() {
   const [createTaskOpen, setCreateTaskOpen] = useState(false);
   const [reportOpen, setReportOpen] = useState(false);
   const [taskToEdit, setTaskToEdit] = useState<Tarea | null>(null);
+  const [taskDetailToView, setTaskDetailToView] = useState<Tarea | null>(null);
   const [taskCreationDate, setTaskCreationDate] = useState<string | undefined>(undefined);
 
   // Listen for create task requests and top search query from AppHeader
@@ -292,8 +293,12 @@ export function TasksView() {
   }, []);
 
   const handleEditTask = useCallback((task: Tarea) => {
+    if (!canEditTask(task, user?.id, adminProfile)) {
+      setTaskDetailToView(task);
+      return;
+    }
     setTaskToEdit(task);
-  }, []);
+  }, [adminProfile, user?.id]);
 
   const canSelectTask = useCallback(
     (task: Tarea) => canProgressTask(task, progressScope) || canEditTask(task, user?.id, adminProfile),
@@ -731,6 +736,23 @@ export function TasksView() {
           taskToEdit={taskToEdit}
           staffList={fullStaff}
           isDailyTask={true}
+        />
+      )}
+
+      {/* Read-only Task Detail Modal (for tasks not created by current user) */}
+      {taskDetailToView && (
+        <TaskCard
+          key={`detail-${taskDetailToView.id}`}
+          task={taskDetailToView}
+          projectLabel={taskDetailToView.proyecto_id ? projectLabels[taskDetailToView.proyecto_id] : 'General'}
+          showProject={true}
+          canProgress={canProgressTask(taskDetailToView, progressScope)}
+          onTaskUpdated={loadData}
+          onEditTask={handleEditTask}
+          staffList={fullStaff}
+          defaultDetailOpen={true}
+          hideCard={true}
+          onDetailClose={() => setTaskDetailToView(null)}
         />
       )}
 
