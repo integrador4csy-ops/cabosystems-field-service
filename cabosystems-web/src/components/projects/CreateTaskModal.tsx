@@ -231,7 +231,7 @@ export const CreateTaskModal: React.FC<CreateTaskModalProps> = ({
     if (taskToEdit) {
       const initialDate = taskToEdit.fecha_programada || todayKey;
       setScheduledDate(initialDate);
-      setScheduledEndDate(initialDate);
+      setScheduledEndDate(taskToEdit.fecha_fin || initialDate);
       const existingTime = taskToEdit.hora_programada ? taskToEdit.hora_programada.slice(0, 5) : '';
       setScheduledTime(existingTime);
       setScheduledEndTime(existingTime ? addOneHour(existingTime) : '');
@@ -331,6 +331,11 @@ export const CreateTaskModal: React.FC<CreateTaskModalProps> = ({
       return;
     }
 
+    if (allDay && scheduledEndDate && scheduledDate && scheduledEndDate < scheduledDate) {
+      setError(locale.startsWith('en') ? 'End date must be on or after start date.' : 'La fecha de fin debe ser igual o posterior a la fecha de inicio.');
+      return;
+    }
+
     if (!allDay && (!scheduledTime || !scheduledEndTime || scheduledEndTime <= scheduledTime)) {
       setError(locale.startsWith('en') ? 'End time must be after start time.' : 'La hora de fin debe ser posterior a la hora de inicio.');
       return;
@@ -346,6 +351,9 @@ export const CreateTaskModal: React.FC<CreateTaskModalProps> = ({
     try {
       const resolvedGeneral = isDailyTask || Boolean(taskToEdit?.es_general);
       const resolvedProjectId = resolvedGeneral ? (dailyProjectId || null) : (currentProject?.id ?? null);
+      const resolvedEndDate = allDay && scheduledEndDate && scheduledDate && scheduledEndDate > scheduledDate
+        ? scheduledEndDate
+        : null;
 
       if (taskToEdit) {
         await updateTask(taskToEdit.id, {
@@ -358,6 +366,7 @@ export const CreateTaskModal: React.FC<CreateTaskModalProps> = ({
           estatus,
           prioridad,
           fecha_programada: scheduledDate || null,
+          fecha_fin: resolvedEndDate,
           hora_programada: allDay ? null : (scheduledTime || null),
         });
         for (const subId of removedSubtaskIds) {
@@ -389,6 +398,7 @@ export const CreateTaskModal: React.FC<CreateTaskModalProps> = ({
           estatus,
           prioridad,
           fecha_programada: scheduledDate || null,
+          fecha_fin: resolvedEndDate,
           hora_programada: allDay ? null : (scheduledTime || null),
         });
 

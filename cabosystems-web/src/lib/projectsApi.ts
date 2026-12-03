@@ -176,6 +176,7 @@ export async function getTasksByProject(
       prioridad,
       prioridad_orden,
       fecha_programada,
+      fecha_fin,
       hora_programada,
       orden_plantilla,
       created_at,
@@ -226,6 +227,7 @@ export async function getTasksByProject(
     prioridad: t.prioridad,
     prioridad_orden: t.prioridad_orden,
     fecha_programada: t.fecha_programada ?? null,
+    fecha_fin: t.fecha_fin ?? null,
     hora_programada: t.hora_programada ?? null,
     orden_plantilla: t.orden_plantilla ?? null,
     created_at: t.created_at,
@@ -251,6 +253,7 @@ export async function createTask(payload: {
   estatus?: 'pendiente' | 'en_proceso' | 'completada';
   prioridad?: 'baja' | 'media' | 'alta';
   fecha_programada?: string | null;
+  fecha_fin?: string | null;
   hora_programada?: string | null;
 }): Promise<Tarea> {
   const { data, error } = await supabase
@@ -266,6 +269,7 @@ export async function createTask(payload: {
         estatus: payload.estatus || 'pendiente',
         prioridad: payload.prioridad || 'media',
         fecha_programada: payload.fecha_programada || null,
+        fecha_fin: payload.fecha_fin || null,
         hora_programada: payload.hora_programada || null,
       },
     ])

@@ -61,6 +61,7 @@ export interface Tarea {
   prioridad: 'baja' | 'media' | 'alta';
   prioridad_orden?: number;
   fecha_programada?: string | null;
+  fecha_fin?: string | null;
   hora_programada?: string | null;
   created_at?: string;
   fases?: {

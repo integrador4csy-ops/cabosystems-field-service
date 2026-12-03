@@ -4,6 +4,7 @@ import { useSessionPreference } from '../../hooks/useSessionPreference';
 import { useTranslation } from '../../context/LanguageContext';
 import { useAdminAuth } from '../../context/AdminAuthContext';
 import { dateKey, parseDateKey, shiftDate, shiftMonth, weekDates } from '../../lib/taskDates';
+import { buildTaskWeekSegments, isMultiDayTask, taskOccursOnDay } from '../../lib/taskWeekLayout';
 import { buildTaskProgressScope, canProgressTask } from '../../lib/taskProgressAccess';
 import type { Tarea } from '../../types/projects';
 import type { Profile } from '../../types/fleet';
@@ -79,36 +80,93 @@ export function TaskAgenda({ tasks, projectLabels, fullTaskProjectIds, expandedT
     {view === 'month' ? <TaskCalendar tasks={tasks} selectedDate={anchor} projectLabels={projectLabels} onCreateTask={onCreateTask} onEditTask={onEditTask} onOpenDay={(day) => { changeDate(day); onViewChange('day'); }} /> : view === 'unscheduled' ? <div className="agenda-unscheduled">
       <p className="workspace-description">{t('Asigna una fecha desde la tarea para verla en la agenda.')}</p>
       {unscheduled.length ? <div className="agenda-day-cards">{unscheduled.map(renderCard)}</div> : <p className="workspace-empty">{t(tasks.length ? 'Todas las tareas tienen fecha.' : 'No hay tareas que coincidan con los filtros.')}</p>}
-    </div> : view === 'week' ? <div className="agenda-schedule-week" role="region" aria-label={t('Tareas por fecha')} tabIndex={0}>
-      {dates.map((day) => {
-        const dayTasks = tasks.filter((task) => task.fecha_programada === day);
-        const parsed = parseDateKey(day);
-        return <section key={day} className={`agenda-schedule-col ${day === today ? 'is-today' : ''}`}>
-          <header className="agenda-schedule-col-header">
-            <span className="agenda-schedule-weekday">{parsed.toLocaleDateString(locale, { weekday: 'short' })}</span>
-            <span className="agenda-schedule-daynum">{parsed.getDate()}</span>
-            <div className="agenda-schedule-col-actions">
-              {dayTasks.length > 0 && <span className="agenda-count">{dayTasks.length}</span>}
-              <button type="button" className="agenda-create-task" aria-label={t('Crear tarea para el {date}', { date: parsed.toLocaleDateString(locale, { day: 'numeric', month: 'long', year: 'numeric' }) })} onClick={() => onCreateTask(day)}><Plus size={15} aria-hidden="true" /></button>
-            </div>
-          </header>
-          <div className="agenda-schedule-col-body">
-            {dayTasks.length
-              ? dayTasks.map((task) => (
-                  <CalendarTaskPreview
-                    key={task.id}
-                    task={task}
-                    projectLabel={task.proyecto_id ? projectLabels[task.proyecto_id] : undefined}
-                    onViewDetails={() => onEditTask(task)}
-                  />
-                ))
-              : <div className="workspace-empty"><CalendarDays size={20} aria-hidden="true" /><p>{t('No hay tareas programadas para este día.')}</p></div>}
+    </div> : view === 'week' ? (() => {
+      const weekLayout = buildTaskWeekSegments(tasks, dates);
+      return (
+        <div className="agenda-schedule-week-wrap" role="region" aria-label={t('Tareas por fecha')} tabIndex={0}>
+          <div className="agenda-schedule-week-headers">
+            {dates.map((day, col) => {
+              const singleCount = tasks.filter((task) => task.fecha_programada === day && !isMultiDayTask(task)).length;
+              const multiCount = weekLayout.segments.filter((seg) => col >= seg.startCol && col <= seg.endCol).length;
+              const dayCount = singleCount + multiCount;
+              const parsed = parseDateKey(day);
+              return (
+                <header key={day} className={`agenda-schedule-col-header ${day === today ? 'is-today' : ''}`}>
+                  <span className="agenda-schedule-weekday">{parsed.toLocaleDateString(locale, { weekday: 'short' })}</span>
+                  <span className="agenda-schedule-daynum">{parsed.getDate()}</span>
+                  <div className="agenda-schedule-col-actions">
+                    {dayCount > 0 && <span className="agenda-count">{dayCount}</span>}
+                    <button type="button" className="agenda-create-task" aria-label={t('Crear tarea para el {date}', { date: parsed.toLocaleDateString(locale, { day: 'numeric', month: 'long', year: 'numeric' }) })} onClick={() => onCreateTask(day)}><Plus size={15} aria-hidden="true" /></button>
+                  </div>
+                </header>
+              );
+            })}
           </div>
-        </section>;
-      })}
-    </div> : <div className={`agenda-columns ${view === 'day' ? 'is-day' : ''}`} role="region" aria-label={t('Tareas por fecha')} tabIndex={0}>
+
+          {weekLayout.totalRows > 0 && (
+            <div
+              className="task-week-bars-grid is-week"
+              style={{ gridTemplateRows: `repeat(${weekLayout.totalRows}, 24px)` }}
+            >
+              {weekLayout.segments.map((seg) => {
+                const projLabel = seg.task.proyecto_id ? projectLabels[seg.task.proyecto_id] : undefined;
+                const assigneeName = seg.task.profiles?.nombre;
+                return (
+                  <button
+                    key={seg.key}
+                    type="button"
+                    className={`task-multi-bar status-${seg.task.estatus} ${seg.continuesBefore ? 'is-cont-left' : ''} ${seg.continuesAfter ? 'is-cont-right' : ''}`}
+                    style={{
+                      gridColumn: `${seg.startCol + 1} / span ${seg.span}`,
+                      gridRow: seg.row + 1,
+                    }}
+                    title={projLabel ? `${seg.task.titulo} · ${projLabel}` : seg.task.titulo}
+                    onClick={() => onEditTask(seg.task)}
+                  >
+                    <span className="task-multi-bar-dot" aria-hidden="true" />
+                    <span className="task-multi-bar-title">{seg.task.titulo}</span>
+                    {projLabel && <span className="task-multi-bar-project">{projLabel}</span>}
+                    {assigneeName && (
+                      <span className="task-multi-bar-avatar" title={assigneeName}>
+                        {seg.task.profiles?.avatar_url ? (
+                          <img src={seg.task.profiles.avatar_url} alt="" />
+                        ) : (
+                          assigneeName.trim().charAt(0).toUpperCase()
+                        )}
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+          )}
+
+          <div className="agenda-schedule-week-cols">
+            {dates.map((day) => {
+              const dayTasks = tasks.filter((task) => task.fecha_programada === day && !isMultiDayTask(task));
+              return (
+                <section key={day} className={`agenda-schedule-col ${day === today ? 'is-today' : ''}`}>
+                  <div className="agenda-schedule-col-body">
+                    {dayTasks.length
+                      ? dayTasks.map((task) => (
+                          <CalendarTaskPreview
+                            key={task.id}
+                            task={task}
+                            projectLabel={task.proyecto_id ? projectLabels[task.proyecto_id] : undefined}
+                            onViewDetails={() => onEditTask(task)}
+                          />
+                        ))
+                      : <div className="workspace-empty"><CalendarDays size={20} aria-hidden="true" /><p>{t('No hay tareas programadas para este día.')}</p></div>}
+                  </div>
+                </section>
+              );
+            })}
+          </div>
+        </div>
+      );
+    })() : <div className={`agenda-columns ${view === 'day' ? 'is-day' : ''}`} role="region" aria-label={t('Tareas por fecha')} tabIndex={0}>
       {dates.map((day) => {
-        const dayTasks = tasks.filter((task) => task.fecha_programada === day);
+        const dayTasks = tasks.filter((task) => taskOccursOnDay(task, day));
         return <section key={day} className={`agenda-column ${day === today ? 'is-today' : ''}`}>
           <header className="agenda-column-header">
             <div><h3>{parseDateKey(day).toLocaleDateString(locale, { weekday: 'long' })}</h3><span>{parseDateKey(day).toLocaleDateString(locale, { day: 'numeric', month: 'long', year: view === 'day' ? 'numeric' : undefined })}</span></div>
