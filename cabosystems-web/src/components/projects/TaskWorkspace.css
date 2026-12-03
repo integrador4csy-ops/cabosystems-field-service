@@ -206,7 +206,8 @@
 .agenda-month td.is-today .agenda-month-date { background: var(--color-brand-500); color: #fff; }
 .agenda-month-tasks { display: flex; flex-direction: column; gap: 4px; }
 .agenda-calendar-task { display: flex; align-items: flex-start; gap: 6px; width: 100%; min-width: 0; padding: 6px; border-radius: 5px; background: var(--color-slate-50); text-align: left; }
-.agenda-calendar-task:hover { background: var(--color-brand-50); }
+.agenda-month td.is-outside-month .agenda-calendar-task { background: #fff; border: 1px solid var(--color-slate-200); }
+.agenda-calendar-task:hover, .agenda-month td.is-outside-month .agenda-calendar-task:hover { background: var(--color-brand-50); }
 .agenda-calendar-status { width: 6px; height: 6px; flex-shrink: 0; margin-top: 5px; border-radius: 50%; background: var(--color-slate-400); }
 .status-en_proceso .agenda-calendar-status { background: var(--color-brand-500); }
 .status-completada .agenda-calendar-status { background: #059669; }
