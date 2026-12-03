@@ -43,7 +43,6 @@ const ProjectDirectoryView = lazy(() => loadDirectory().then((module) => ({ defa
 const TeamManagementView = lazy(() => loadTeam().then((module) => ({ default: module.TeamManagementView })));
 const WarrantyManagementView = lazy(() => loadWarranties().then((module) => ({ default: module.WarrantyManagementView })));
 const TasksView = lazy(() => import('./components/projects/TasksView').then((module) => ({ default: module.TasksView })));
-const CollaboratorTaskSchedule = lazy(() => import('./components/agenda/CollaboratorTaskSchedule').then((module) => ({ default: module.CollaboratorTaskSchedule })));
 
 function DashboardContent() {
   const resources = useSectionResources();
@@ -461,11 +460,7 @@ function DashboardContent() {
             <ProjectDirectoryView key={user?.id} />
           </RetainedView>
           <RetainedView active={activeItem === 'agenda'} fallback={<ViewLoading />}>
-            {isAdmin ? (
-              <CompanyAgenda key={user?.id} />
-            ) : (
-              <CollaboratorTaskSchedule key={user?.id} />
-            )}
+            <CompanyAgenda key={user?.id} />
           </RetainedView>
           <RetainedView active={activeItem === 'tasks' || activeItem === 'proyectos'} fallback={<ViewLoading />}>
             <TasksView key={user?.id} />
