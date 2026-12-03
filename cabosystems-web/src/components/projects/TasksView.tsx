@@ -333,8 +333,23 @@ export function TasksView() {
 
   return (
     <section className="tasks-assigned-view operational-panel flex flex-col flex-1 min-h-0 overflow-hidden" aria-label={t('Tareas asignadas')}>
-      {/* Compact Control Bar */}
-      {(() => {
+      {/* Compact Control Bar (replaced by bulk action bar when tasks are selected) */}
+      {bulkSelection.selectedCount > 0 ? (
+        <TaskBulkActionBar
+          selectedCount={bulkSelection.selectedCount}
+          allSelected={bulkSelection.allSelected}
+          selectableCount={bulkSelection.selectableIds.length}
+          showStatusActions={true}
+          canEditPriority={bulkSelection.canEditSelectedPriority}
+          updating={bulkSelection.updating}
+          error={bulkSelection.error}
+          className="min-h-[56px]"
+          onToggleAll={bulkSelection.toggleAll}
+          onApplyStatus={(status) => void bulkSelection.applyStatus(status)}
+          onApplyPriority={(priority) => void bulkSelection.applyPriority(priority)}
+          onCancel={bulkSelection.clearSelection}
+        />
+      ) : (() => {
         const activeFilterCount =
           (statusFilter !== 'all' ? 1 : 0) +
           (priorityFilter !== 'all' ? 1 : 0) +
@@ -627,22 +642,6 @@ export function TasksView() {
           </div>
         );
       })()}
-
-      {bulkSelection.selectedCount > 0 && (
-        <TaskBulkActionBar
-          selectedCount={bulkSelection.selectedCount}
-          allSelected={bulkSelection.allSelected}
-          selectableCount={bulkSelection.selectableIds.length}
-          showStatusActions={true}
-          canEditPriority={bulkSelection.canEditSelectedPriority}
-          updating={bulkSelection.updating}
-          error={bulkSelection.error}
-          onToggleAll={bulkSelection.toggleAll}
-          onApplyStatus={(status) => void bulkSelection.applyStatus(status)}
-          onApplyPriority={(priority) => void bulkSelection.applyPriority(priority)}
-          onCancel={bulkSelection.clearSelection}
-        />
-      )}
 
       {/* Main Task Area */}
       {view === 'week' || view === 'month' ? (
