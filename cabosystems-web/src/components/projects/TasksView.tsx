@@ -687,7 +687,7 @@ export function TasksView() {
             </p>
           </div>
         ) : (
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-3 items-start">
+          <div className="grid grid-cols-1 gap-3 items-start">
             {sortedTasks.map((task) => (
               <TaskCard
                 key={task.id}
