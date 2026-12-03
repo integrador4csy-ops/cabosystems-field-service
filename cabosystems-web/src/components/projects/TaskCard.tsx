@@ -517,7 +517,7 @@ export const TaskCard: React.FC<TaskCardProps> = React.memo(({
 
         {/* Row 2: Development Initials + Villa + Status Pill | Subtasks, Assignee & Actions */}
         <div className="task-card-board-footer flex items-center justify-between gap-2 w-full min-w-0">
-          <div className="flex items-center gap-2 min-w-0 flex-1 flex-wrap" onClick={(e) => e.stopPropagation()}>
+          <div className="flex items-center gap-2 min-w-0 flex-1 flex-wrap">
             {shouldShowProject && (projectParts.developmentInitials || projectParts.villa) && (
               <span
                 className="inline-flex items-center gap-1.5 min-w-0 max-w-full"
@@ -537,7 +537,7 @@ export const TaskCard: React.FC<TaskCardProps> = React.memo(({
             )}
 
             {(showStatus ?? variant === 'list') && (
-              <div className="relative inline-flex items-center shrink-0">
+              <div className="relative inline-flex items-center shrink-0" onClick={(e) => e.stopPropagation()}>
                 <AppSelect
                   id={`task-status-${task.id}`}
                   value={task.estatus}
@@ -559,7 +559,7 @@ export const TaskCard: React.FC<TaskCardProps> = React.memo(({
             )}
           </div>
 
-          <div className="task-card-board-footer-right flex items-center gap-1.5 shrink-0" onClick={(e) => e.stopPropagation()}>
+          <div className="task-card-board-footer-right flex items-center gap-1.5 shrink-0">
             {totalSubtasks > 0 && (
               <span
                 aria-label={`${t('Subtareas')} ${completedSubtasks}/${totalSubtasks}`}
@@ -737,7 +737,8 @@ export const TaskCard: React.FC<TaskCardProps> = React.memo(({
             )}
             {canEditThisTask && (
               <button
-                onClick={() => {
+                onClick={(e) => {
+                  e.stopPropagation();
                   setIsAddingSubtask(true);
                   setDetailOpen(true);
                 }}
@@ -749,20 +750,25 @@ export const TaskCard: React.FC<TaskCardProps> = React.memo(({
             )}
             {variant === 'board' ? (
               (canEditThisTask || canDeleteThisTask) && (
-                <TaskActionsMenu
-                  title={task.titulo}
-                  deleting={isDeleting}
-                  canEdit={canEditThisTask}
-                  canDelete={canDeleteThisTask}
-                  onEdit={() => onEditTask(task)}
-                  onDelete={handleDeleteTask}
-                />
+                <div onClick={(e) => e.stopPropagation()}>
+                  <TaskActionsMenu
+                    title={task.titulo}
+                    deleting={isDeleting}
+                    canEdit={canEditThisTask}
+                    canDelete={canDeleteThisTask}
+                    onEdit={() => onEditTask(task)}
+                    onDelete={handleDeleteTask}
+                  />
+                </div>
               )
             ) : (
               <>
                 {canEditThisTask && (
                   <button
-                    onClick={() => onEditTask(task)}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onEditTask(task);
+                    }}
                     className="flex h-7 w-7 items-center justify-center rounded-md text-slate-400 hover:bg-slate-100 hover:text-slate-700 transition-colors"
                     title={t("Editar tarea")}
                   >
@@ -771,7 +777,10 @@ export const TaskCard: React.FC<TaskCardProps> = React.memo(({
                 )}
                 {canDeleteThisTask && (
                   <button
-                    onClick={handleDeleteTask}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      void handleDeleteTask();
+                    }}
                     disabled={isDeleting}
                     className="flex h-7 w-7 items-center justify-center rounded-md text-slate-400 hover:bg-red-50 hover:text-red-600 transition-colors"
                     title={t("Eliminar tarea")}
