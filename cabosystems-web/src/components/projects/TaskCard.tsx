@@ -424,8 +424,17 @@ export const TaskCard: React.FC<TaskCardProps> = React.memo(({
         aria-label={t("Ver detalles de {value0}", { value0: task.titulo })}
         onKeyDown={(event) => { if (event.target === event.currentTarget && (event.key === 'Enter' || event.key === ' ')) { event.preventDefault(); setDetailOpen(true); } }}
         onClick={() => setDetailOpen(true)}
-        className={`task-card-header select-none cursor-pointer ${variant === 'board' ? 'task-card-header-board' : 'flex flex-col items-stretch gap-1.5 px-3 py-2'}`}
+        className={`task-card-header select-none cursor-pointer ${variant === 'board' ? 'task-card-header-board' : 'flex items-stretch'}`}
       >
+        {variant !== 'board' && selectionCheckbox ? (
+          <div
+            className="flex items-center justify-center px-3 border-r border-slate-200 shrink-0"
+            onClick={(e) => e.stopPropagation()}
+          >
+            {selectionCheckbox}
+          </div>
+        ) : null}
+        <div className={variant === 'board' ? 'contents' : 'flex-1 min-w-0 flex flex-col items-stretch gap-1.5 px-3 py-2'}>
         {/* Row 1: In board view (narrow columns) stack date/priority above full-width title; in list view keep 1 compact row */}
         {variant === 'board' ? (
           <>
@@ -470,7 +479,6 @@ export const TaskCard: React.FC<TaskCardProps> = React.memo(({
         ) : (
           <div className="flex items-start justify-between gap-2 min-w-0 w-full">
             <div className="flex items-center gap-1.5 min-w-0 flex-1">
-              {selectionCheckbox}
               <h4
                 title={task.titulo}
                 className={`min-w-0 text-[13.5px] font-semibold text-slate-900 leading-snug line-clamp-2 ${
@@ -763,6 +771,7 @@ export const TaskCard: React.FC<TaskCardProps> = React.memo(({
               </>
             )}
           </div>
+        </div>
         </div>
       </div>
 
