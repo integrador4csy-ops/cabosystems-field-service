@@ -292,8 +292,9 @@ export function TasksView() {
   }, []);
 
   const handleEditTask = useCallback((task: Tarea) => {
+    if (!canEditTask(task, user?.id, adminProfile)) return;
     setTaskToEdit(task);
-  }, []);
+  }, [adminProfile, user?.id]);
 
   const canSelectTask = useCallback(
     (task: Tarea) => canProgressTask(task, progressScope) || canEditTask(task, user?.id, adminProfile),

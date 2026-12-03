@@ -4,7 +4,7 @@ import { useSessionPreference } from '../../hooks/useSessionPreference';
 import { useTranslation } from '../../context/LanguageContext';
 import { useAdminAuth } from '../../context/AdminAuthContext';
 import { dateKey, parseDateKey, shiftDate, shiftMonth, weekDates } from '../../lib/taskDates';
-import { buildTaskProgressScope, canProgressTask } from '../../lib/taskProgressAccess';
+import { buildTaskProgressScope, canEditTask, canProgressTask } from '../../lib/taskProgressAccess';
 import type { Tarea } from '../../types/projects';
 import type { Profile } from '../../types/fleet';
 import { TaskCard } from './TaskCard';
@@ -99,7 +99,14 @@ export function TaskAgenda({ tasks, projectLabels, fullTaskProjectIds, expandedT
                     key={task.id}
                     task={task}
                     projectLabel={task.proyecto_id ? projectLabels[task.proyecto_id] : undefined}
-                    onViewDetails={() => onEditTask(task)}
+                    onViewDetails={() => {
+                      if (canEditTask(task, user?.id, adminProfile)) {
+                        onEditTask(task);
+                      } else {
+                        onDateChange(day);
+                        onViewChange('day');
+                      }
+                    }}
                   />
                 ))
               : <div className="workspace-empty"><CalendarDays size={20} aria-hidden="true" /><p>{t('No hay tareas programadas para este día.')}</p></div>}
