@@ -1,7 +1,7 @@
 import { layoutViewport } from '../../lib/layoutViewport';
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { AlignLeft, ArrowRight, CalendarDays, Flag, UserRound, X } from 'lucide-react';
+import { CalendarDays, Flag, UserRound, X } from 'lucide-react';
 import { useTranslation } from '../../context/LanguageContext';
 import { getTaskStatusLabel } from '../../lib/uiTranslations';
 import { parseDateKey } from '../../lib/taskDates';
@@ -101,12 +101,17 @@ export function CalendarTaskPreview({ task, projectLabel, onViewDetails }: { tas
     : task.prioridad === 'media'
     ? { label: t('Media'), cls: 'bg-amber-50 text-amber-700 border-amber-200' }
     : { label: t('Baja'), cls: 'bg-slate-100 text-slate-600 border-slate-200' };
+  const statusMeta = task.estatus === 'completada'
+    ? { badgeClass: 'bg-emerald-50 text-emerald-700 border-emerald-200', dotClass: 'bg-emerald-500' }
+    : task.estatus === 'en_proceso'
+    ? { badgeClass: 'bg-blue-50 text-blue-700 border-blue-200', dotClass: 'bg-blue-500' }
+    : { badgeClass: 'bg-slate-100 text-slate-700 border-slate-200', dotClass: 'bg-slate-400' };
   const assigneeName = task.profiles?.nombre;
   const assigneeInitial = assigneeName ? assigneeName.trim().charAt(0).toUpperCase() : '';
 
   return <>
     <button ref={triggerRef} type="button" className={`agenda-calendar-task status-${task.estatus}`} aria-haspopup="dialog" aria-expanded={open} aria-controls={open ? id : undefined}
-      onPointerEnter={(event) => { if (event.pointerType !== 'touch') showWithDelay(); }} onPointerLeave={leave} onFocus={show} onBlur={leave} onClick={show}
+      onPointerEnter={(event) => { if (event.pointerType !== 'touch') showWithDelay(); }} onPointerLeave={leave} onFocus={show} onBlur={leave} onClick={() => { close(); onViewDetails(); }}
       onKeyDown={(event) => { if (event.key === 'ArrowDown') { event.preventDefault(); show(); requestAnimationFrame(() => panelRef.current?.focus({ preventScroll: true })); } }}>
       <span className="agenda-calendar-status" aria-label={getTaskStatusLabel(task.estatus, t)} />
       <span className="agenda-calendar-task-copy"><strong>{task.titulo}</strong><span>{projectLabel}</span></span>
@@ -133,22 +138,20 @@ export function CalendarTaskPreview({ task, projectLabel, onViewDetails }: { tas
       <header><h3 id={`${id}-title`}>{task.titulo}</h3><button type="button" className="workspace-icon" aria-label={t('Cerrar')} onClick={closeWithFocus}><X size={16} aria-hidden="true" /></button></header>
       {projectLabel && <p className="agenda-task-preview-project">{projectLabel}</p>}
       <dl>
-        <div><dt>{t('Estado')}</dt><dd>{getTaskStatusLabel(task.estatus, t)}</dd></div>
+        <div>
+          <dt>{t('Estado')}</dt>
+          <dd>
+            <span className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[10.5px] font-semibold uppercase tracking-wide ${statusMeta.badgeClass}`}>
+              <span className={`h-1.5 w-1.5 rounded-full ${statusMeta.dotClass}`} aria-hidden="true" />
+              <span>{getTaskStatusLabel(task.estatus, t)}</span>
+            </span>
+          </dd>
+        </div>
         <div><dt><Flag size={14} aria-hidden="true" />{t('Prioridad')}</dt><dd><span className={`inline-flex items-center rounded border px-1.5 py-0.5 text-[10px] font-bold uppercase leading-none ${priorityMeta.cls}`}>{priorityMeta.label}</span></dd></div>
         <div><dt><CalendarDays size={14} aria-hidden="true" />{t('Fecha programada')}</dt><dd>{task.fecha_programada ? parseDateKey(task.fecha_programada).toLocaleDateString(locale, { day: 'numeric', month: 'long', year: 'numeric' }) : t('Sin fecha')}</dd></div>
         <div><dt><UserRound size={14} aria-hidden="true" />{t('Responsable')}</dt><dd className="inline-flex items-center gap-1.5">{assigneeName && <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full overflow-hidden bg-orange-100 text-[9px] font-bold text-[#F78C26]">{task.profiles?.avatar_url ? <img src={task.profiles.avatar_url} alt="" className="h-full w-full object-cover" /> : assigneeInitial}</span>}<span>{assigneeName || t('Sin asignar')}</span></dd></div>
       </dl>
-      {task.descripcion && (
-        <div className="agenda-task-preview-description-block">
-          <div className="agenda-task-preview-description-label">
-            <AlignLeft size={13} aria-hidden="true" />
-            <span>{t('Descripción')}</span>
-          </div>
-          <p className="agenda-task-preview-description">{task.descripcion}</p>
-        </div>
-      )}
       {!!task.subtareas?.length && <ul className="agenda-task-preview-subtasks">{task.subtareas.map((subtask) => <li key={subtask.id}><input type="checkbox" checked={subtask.completada} readOnly tabIndex={-1} aria-label={subtask.titulo} /><span>{subtask.titulo}</span></li>)}</ul>}
-      <footer><button type="button" className="workspace-primary" onClick={() => { close(); onViewDetails(); }}>{t('Ver detalles')}<ArrowRight size={16} aria-hidden="true" /></button></footer>
     </div>, document.body)}
   </>;
 }
