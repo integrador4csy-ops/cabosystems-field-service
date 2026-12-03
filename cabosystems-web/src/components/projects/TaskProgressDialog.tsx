@@ -61,7 +61,39 @@ export function TaskProgressDialog({ title, actionLabel, returnFocusId, onClose,
     <form ref={dialogRef} className="task-progress-dialog" role="dialog" aria-modal="true" aria-labelledby="task-progress-title" onSubmit={submit}>
       <header><h3 id="task-progress-title">{title}</h3><button type="button" onClick={onClose} disabled={saving} aria-label={t('Cerrar')}><X size={18} /></button></header>
       <p className="task-progress-action">{actionLabel}</p>
-      <label className="task-progress-comment"><span>{t('Comentario opcional')}</span><textarea autoFocus rows={4} maxLength={2000} value={comment} onChange={event => setComment(event.target.value)} placeholder={t('Describe el trabajo realizado, una observación o el motivo del cambio.')} /><small>{comment.length}/2000</small></label>
+      <label className="task-progress-comment">
+        <span>{t('Comentario opcional')}</span>
+        <textarea
+          autoFocus
+          rows={4}
+          maxLength={2000}
+          value={comment}
+          onChange={event => setComment(event.target.value)}
+          onKeyDown={(event) => {
+            if (event.key !== 'Enter') return;
+            if (event.ctrlKey || event.metaKey) {
+              event.preventDefault();
+              const target = event.currentTarget;
+              const start = target.selectionStart ?? comment.length;
+              const end = target.selectionEnd ?? comment.length;
+              const next = comment.slice(0, start) + '\n' + comment.slice(end);
+              if (next.length <= 2000) {
+                setComment(next);
+                requestAnimationFrame(() => {
+                  target.selectionStart = target.selectionEnd = start + 1;
+                });
+              }
+              return;
+            }
+            if (!event.shiftKey && !event.nativeEvent.isComposing) {
+              event.preventDefault();
+              dialogRef.current?.requestSubmit();
+            }
+          }}
+          placeholder={t('Describe el trabajo realizado, una observación o el motivo del cambio.')}
+        />
+        <small>{comment.length}/2000</small>
+      </label>
       <div className="task-progress-photo">
         <span>{t('Evidencia opcional')}</span>
         {preview ? <div className="task-progress-preview"><img src={preview} alt={t('Vista previa de la evidencia')} /><button type="button" onClick={() => setPhoto(null)} disabled={saving}><Trash2 size={15} /> {t('Quitar foto')}</button></div> : <div className="task-progress-photo-actions"><button type="button" onClick={() => cameraRef.current?.click()}><Camera size={17} /> {t('Tomar foto')}</button><button type="button" onClick={() => galleryRef.current?.click()}><ImagePlus size={17} /> {t('Elegir de galería')}</button></div>}
