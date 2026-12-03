@@ -194,8 +194,9 @@
 .agenda-month-day-cell-body:last-child { border-right: 0; }
 .task-week-bars-grid { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 3px 0; padding: 2px 0 4px; background: linear-gradient(to right, transparent calc(20% - 1px), var(--color-slate-200) calc(20% - 1px), var(--color-slate-200) 20%, transparent 20%, transparent calc(40% - 1px), var(--color-slate-200) calc(40% - 1px), var(--color-slate-200) 40%, transparent 40%, transparent calc(60% - 1px), var(--color-slate-200) calc(60% - 1px), var(--color-slate-200) 60%, transparent 60%, transparent calc(80% - 1px), var(--color-slate-200) calc(80% - 1px), var(--color-slate-200) 80%, transparent 80%); }
 .task-week-bars-grid.is-week { grid-template-columns: repeat(5, minmax(170px, 1fr)); border-bottom: 1px solid var(--color-slate-200); padding: 6px 0; }
-.task-multi-bar { display: flex; align-items: center; gap: 6px; height: 24px; margin: 0 4px; padding: 0 8px; border: 0; border-radius: 6px; background: var(--color-brand-500, #f78c26); color: #fff; font-family: inherit; font-size: 12px; font-weight: 500; text-align: left; white-space: nowrap; overflow: hidden; cursor: pointer; box-shadow: 0 1px 2px rgb(0 0 0 / 6%); transition: filter 120ms ease; }
+.task-multi-bar { display: flex; align-items: center; gap: 6px; height: 24px; margin: 0 4px; padding: 0 8px; border: 0; border-radius: 6px; background: #64748b; color: #fff; font-family: inherit; font-size: 12px; font-weight: 500; text-align: left; white-space: nowrap; overflow: hidden; cursor: pointer; box-shadow: 0 1px 2px rgb(0 0 0 / 6%); transition: filter 120ms ease; }
 .task-multi-bar:hover { filter: brightness(0.94); }
+.task-multi-bar.status-pendiente { background: #64748b; }
 .task-multi-bar.status-en_proceso { background: #2563eb; }
 .task-multi-bar.status-completada { background: #059669; }
 .task-multi-bar.is-cont-left { border-top-left-radius: 0; border-bottom-left-radius: 0; margin-left: 0; }
