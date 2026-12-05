@@ -58,6 +58,8 @@ jobs:
 
       - name: ⚙️ Prebuild de Expo (Generar proyecto Android nativo)
         working-directory: ./cabosystems-mobile
+        env:
+          GOOGLE_MAPS_API_KEY: ${{ secrets.GOOGLE_MAPS_API_KEY }}
         run: npx expo prebuild --platform android --clean
 
       - name: 🔨 Compilar APK con Gradle
