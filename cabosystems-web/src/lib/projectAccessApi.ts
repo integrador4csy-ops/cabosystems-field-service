@@ -20,7 +20,7 @@ export async function getProjectDirectory(admin: boolean): Promise<ProjectDirect
     readAll<Development>('desarrollos'), readAll<ProjectVilla>('proyectos'),
     readAll<ProjectDirectory['members'][number]>('proyecto_participantes'),
     readAll<ProjectDirectory['staff'][number]>('profiles', 'id,nombre,rol,activo,avatar_url'),
-    admin ? readAll<AccessGrant>('proyecto_accesos_globales') : Promise.resolve([]),
+    Promise.resolve([] as AccessGrant[]),
     admin ? readAll<AccessGrant>('desarrollo_accesos') : Promise.resolve([]),
   ]);
   return { developments, villas, members, staff, globalGrants, developmentGrants };
@@ -104,14 +104,19 @@ export async function updateVillaGeofence(
 }
 
 export async function grantProjectAccess(userId: string, developmentId?: string) {
-  const { error } = await supabase.from(developmentId ? 'desarrollo_accesos' : 'proyecto_accesos_globales').insert(developmentId ? { usuario_id: userId, desarrollo_id: developmentId } : { usuario_id: userId });
+  if (!developmentId) return;
+  const { error } = await supabase.from('desarrollo_accesos').insert({ usuario_id: userId, desarrollo_id: developmentId });
   if (error) throw error;
 }
 
 export async function revokeProjectAccess(userId: string, developmentId?: string) {
-  let query = supabase.from(developmentId ? 'desarrollo_accesos' : 'proyecto_accesos_globales').delete().eq('usuario_id', userId).select('usuario_id');
-  if (developmentId) query = query.eq('desarrollo_id', developmentId);
-  const { data, error } = await query;
+  if (!developmentId) return;
+  const { data, error } = await supabase
+    .from('desarrollo_accesos')
+    .delete()
+    .eq('usuario_id', userId)
+    .eq('desarrollo_id', developmentId)
+    .select('usuario_id');
   if (error) throw error;
   if (!data?.length) throw new Error('access_not_found');
 }
