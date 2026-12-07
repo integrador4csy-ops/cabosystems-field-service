@@ -1,7 +1,7 @@
 {
   "name": "cabosystems-mobile",
   "main": "index.js",
-  "version": "1.5.3",
+  "version": "1.5.4",
   "scripts": {
     "test": "node --test tests/*.test.cjs",
     "typecheck": "tsc --noEmit",
