@@ -203,10 +203,6 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
             <ChevronRight size={16} />
           </button>
         </div>
-        <div className="history-header-presets" aria-label={t('Fechas rápidas')}>
-          <button type="button" aria-pressed={historyDate === today} onClick={() => onHistoryDateChange?.(today)}>{t('Hoy')}</button>
-          <button type="button" aria-pressed={historyDate === yesterday} onClick={() => onHistoryDateChange?.(yesterday)}>{t('Ayer')}</button>
-        </div>
         <div className="history-header-date">
           <AgendaDateTimeField
             type="date"
