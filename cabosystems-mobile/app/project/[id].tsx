@@ -80,7 +80,8 @@ export default function ProjectDetailScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const { projects } = useProjects();
-  const { user } = useAuth();
+  const { user, profile } = useAuth();
+  const isAdmin = Boolean(profile?.activo && profile?.rol === 'admin');
   const { t, language } = useTranslation();
   const es = language === 'es';
 
@@ -273,6 +274,7 @@ export default function ProjectDetailScreen() {
             <View style={styles.listGap}>
               {tasks.map((task) => {
                 const isAssignedToMe = Boolean(user?.id && task.asignado_a === user.id);
+                const canProgressTask = isAssignedToMe || isAdmin;
                 const meta = STATUS_META[task.estatus] || STATUS_META.pendiente;
                 const StatusIcon =
                   task.estatus === 'completada'
@@ -299,7 +301,7 @@ export default function ProjectDetailScreen() {
                     onPress={() =>
                       router.push({
                         pathname: '/task/[id]',
-                        params: isAssignedToMe ? { id: task.id } : { id: task.id, readOnly: '1' },
+                        params: canProgressTask ? { id: task.id } : { id: task.id, readOnly: '1' },
                       })
                     }
                     style={({ pressed }) => [
@@ -322,16 +324,16 @@ export default function ProjectDetailScreen() {
                           </Text>
                         </View>
                       </View>
-                      {!isAssignedToMe ? (
+                      {!canProgressTask ? (
                         <View style={styles.readOnlyBadge}>
                           <Lock size={11} color={Colors.textSecondary} />
                           <Text style={styles.readOnlyText}>{t('projects.readOnlyTask')}</Text>
                         </View>
-                      ) : (
+                      ) : isAssignedToMe ? (
                         <View style={styles.assignedBadge}>
                           <Text style={styles.assignedText}>{t('projects.assignedToYou')}</Text>
                         </View>
-                      )}
+                      ) : null}
                     </View>
 
                     <View style={styles.taskTitleRow}>
