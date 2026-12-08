@@ -291,35 +291,68 @@
 .gm-style .gm-style-iw-c:has(.hover-card-inner) { max-width: none !important; padding: 0 !important; border-radius: 18px !important; background: transparent !important; box-shadow: none !important; }
 .gm-style .gm-style-iw-d:has(.hover-card-inner) { overflow: visible !important; }
 .gm-style .gm-style-iw-tc:has(+ .gm-style-iw-c .hover-card-inner) { display: none !important; }
+/* Oculta la X nativa del InfoWindow cuando nuestra tarjeta está montada
+   (la estructura del DOM de Google cambia, por eso se oculta todo hijo que
+   no sea el contenedor del contenido). */
+.gm-style-iw:has(> .gm-style-iw-c .hover-card-inner) > *:not(.gm-style-iw-c) { display: none !important; }
 .google-map-error { position: absolute; z-index: 1000; inset: 50% auto auto 50%; display: flex; width: min(330px, calc(100% - 32px)); align-items: center; flex-direction: column; transform: translate(-50%, -50%); border: 1px solid #e2e8f0; border-radius: 14px; padding: 22px; color: #64748b; background: rgb(255 255 255 / 94%); box-shadow: 0 8px 24px rgb(15 23 42 / 12%); text-align: center; }
 .google-map-error strong { margin-top: 9px; color: #343e48; font-size: 14px; }
 .google-map-error span { margin-top: 5px; font-size: 12px; line-height: 1.5; }
 
 .hover-card-inner {
+  position: relative;
   background: rgba(255, 255, 255, 0.98) !important;
   backdrop-filter: blur(16px) !important;
   -webkit-backdrop-filter: blur(16px) !important;
-  border: 1px solid #e2e8f0 !important;
-  border-top: 3px solid #f78c26 !important;
-  border-radius: 18px !important;
-  padding: 16px 18px !important;
+  border: 1px solid #e8eaed !important;
+  border-top: 2px solid #f78c26 !important;
+  border-radius: 14px !important;
+  padding: 14px 16px !important;
   width: max-content !important;
-  min-width: 280px;
-  max-width: 360px;
+  min-width: 264px;
+  max-width: 344px;
   box-sizing: border-box !important;
-  box-shadow: 0 20px 35px -5px rgba(0, 0, 0, 0.12), 0 10px 15px -5px rgba(0, 0, 0, 0.04), 0 0 0 1px rgba(0, 0, 0, 0.02) !important;
+  box-shadow: 0 1px 2px rgba(60, 64, 67, 0.25), 0 4px 12px rgba(0, 0, 0, 0.12) !important;
   color: #343e48 !important;
   font-family: 'Outfit', sans-serif !important;
   user-select: none;
+  animation: hover-card-in 0.16s cubic-bezier(0.2, 0, 0.2, 1);
 }
+
+@keyframes hover-card-in {
+  from { opacity: 0; transform: translateY(5px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+/* X de cierre propia, estilo Google Maps (círculo gris con hover) */
+.hover-card-close {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: #5f6368;
+  cursor: pointer;
+  z-index: 1;
+  transition: background-color 0.15s ease;
+}
+.hover-card-close:hover { background: #f1f5f9; }
+.hover-card-close:focus-visible { outline: 2px solid #f78c26; outline-offset: 1px; }
 
 .hover-card-header {
   display: flex;
   align-items: flex-start;
   gap: 12px;
-  border-bottom: 1px solid #f1f5f9;
+  border-bottom: 1px solid #eef1f5;
   padding-bottom: 12px;
-  margin-bottom: 12px;
+  margin-bottom: 10px;
 }
 
 .hover-card-avatar {
@@ -353,16 +386,17 @@
 }
 
 .hover-card-title {
-  font-size: 13.5px;
+  font-size: 14.5px;
   font-weight: 700;
   color: #343e48 !important;
   margin: 0;
   line-height: 1.3;
   word-break: break-word;
+  padding-right: 26px; /* aire para la X de cierre */
 }
 
 .hover-card-subtitle {
-  font-size: 11px;
+  font-size: 11.5px;
   color: #64748b !important;
   margin-top: 2px;
   word-break: break-word;
@@ -411,8 +445,9 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  font-size: 12px;
-  padding: 4px 0;
+  gap: 12px;
+  font-size: 12.5px;
+  padding: 5px 0;
   color: #334155 !important;
 }
 
@@ -427,15 +462,19 @@
 .hover-card-value {
   font-weight: 600;
   color: #343e48 !important;
+  text-align: right;
 }
 
 .hover-card-footer {
   margin-top: 10px;
-  padding-top: 10px;
-  border-top: 1px solid #f1f5f9;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: 10px;
+  background: #f8fafc;
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 10px;
   font-size: 11px;
   color: #64748b !important;
 }

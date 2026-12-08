@@ -5,7 +5,7 @@ import { useSidebar } from '../../context/SidebarContext';
 import { useTranslation } from '../../context/LanguageContext';
 import { useSessionPreference } from '../../hooks/useSessionPreference';
 import { agendaDays, type CompanyAgendaView } from '../../lib/agendaDates';
-import { getCompanyBirthdays, getCompanyEvents, getGoogleCalendars, getLocalEvents, type CompanyBirthdayProfile } from '../../lib/agendaApi';
+import { getCachedGoogleCalendars, getCompanyBirthdays, getCompanyEvents, getGoogleCalendars, getLocalEvents, type CompanyBirthdayProfile } from '../../lib/agendaApi';
 import { dateKey, parseDateKey, shiftDate, shiftMonth } from '../../lib/taskDates';
 import { supabase } from '../../lib/supabase';
 import type { AgendaGoogleCalendar, CompanyEvent } from '../../types/agenda';
@@ -30,7 +30,6 @@ export async function prefetchAgenda(resources: SectionResources) {
   const days = agendaDays(anchor, 'month');
   return Promise.all([
     resources.getAgenda(getCompanyEvents).load(days[0], days[days.length - 1]),
-    resources.queries.load('google-calendars', getGoogleCalendars),
     resources.queries.load('company-birthdays', getCompanyBirthdays),
   ]);
 }
@@ -108,13 +107,15 @@ export function CompanyAgenda() {
   }, [loadBirthdays]);
   const cache = useMemo(() => resources.getAgenda(getCompanyEvents), [resources]);
   const [snapshot, setSnapshot] = useState<{ from: string; to: string; events: CompanyEvent[] } | null>(null);
-  const [calendars, setCalendars] = useState<AgendaGoogleCalendar[]>(() => resources.queries.read<AgendaGoogleCalendar[]>('google-calendars') || []);
+  const [syncingGoogle, setSyncingGoogle] = useState(false);
+  const [calendars, setCalendars] = useState<AgendaGoogleCalendar[]>(() => resources.queries.read<AgendaGoogleCalendar[]>('google-calendars') || getCachedGoogleCalendars() || []);
   const [hiddenCalendars, setHiddenCalendars] = useState<string[]>([]);
   const [error, setError] = useState('');
   const [dialog, setDialog] = useState<{ event: CompanyEvent | null; day: string; initialTime?: string; initialAllDay?: boolean; mode?: 'summary' | 'edit' } | null>(null);
   const version = useRef(0);
   const prefetchTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const calendarsReady = useRef(false);
+  const hasLoadedOnce = useRef(false);
   const createVersion = useRef(agendaCreateVersion);
   const hasWritableCalendars = calendars.some(cal => cal.editable !== false);
   const canCreate = Boolean(user && adminProfile?.activo && (canManageCompany || hasWritableCalendars));
@@ -131,21 +132,30 @@ export function CompanyAgenda() {
     clearTimeout(prefetchTimer.current);
     if (invalidate) cache.clear();
     cache.setVisibleRange(monthFrom, monthTo);
+    let remoteDone = false;
     try {
       const fresh = cache.read(monthFrom, monthTo)?.fresh;
-      const [, available] = await Promise.all([
-        cache.load(monthFrom, monthTo).then(data => {
-          // Events can render as soon as they arrive; calendar metadata may be slower.
-          if (request === version.current) {
-            setSnapshot({ from: monthFrom, to: monthTo, events: data });
+      if (!fresh) {
+        setSyncingGoogle(true);
+        // Show local Supabase events immediately without waiting for the Google Calendar round-trip.
+        void getLocalEvents(monthFrom, monthTo).then(localEvents => {
+          if (request === version.current && !remoteDone) {
+            setSnapshot({ from: monthFrom, to: monthTo, events: localEvents });
             setError('');
           }
-        }),
-        fresh && calendarsReady.current ? Promise.resolve(null) : resources.queries.load('google-calendars', getGoogleCalendars, invalidate),
-      ]);
+        }).catch(() => {});
+      }
+      const data = await cache.load(monthFrom, monthTo);
+      remoteDone = true;
       if (request !== version.current) return;
-      if (available) { setCalendars(available); calendarsReady.current = true; }
+      setSnapshot({ from: monthFrom, to: monthTo, events: data });
+      setSyncingGoogle(false);
       setError('');
+      if (!fresh || !calendarsReady.current) {
+        const available = getCachedGoogleCalendars() ?? await resources.queries.load('google-calendars', getGoogleCalendars, invalidate);
+        if (request !== version.current) return;
+        if (available) { setCalendars(available); calendarsReady.current = true; }
+      }
       prefetchTimer.current = setTimeout(() => {
         void (async () => {
           // One adjacent-month request at a time, after the visible period is ready.
@@ -159,6 +169,7 @@ export function CompanyAgenda() {
       }, 300);
     } catch (reason) {
       if (request === version.current) {
+        setSyncingGoogle(false);
         setError(reason instanceof Error && reason.message ? reason.message : 'No se pudo cargar la agenda. Intenta de nuevo.');
         try {
           const localEvents = await getLocalEvents(monthFrom, monthTo);
@@ -168,11 +179,18 @@ export function CompanyAgenda() {
         } catch {}
       }
     }
-    finally { if (request === version.current) resources.markReady(); }
+    finally {
+      if (request === version.current) {
+        setSyncingGoogle(false);
+        resources.markReady();
+      }
+    }
   }, [cache, monthFrom, monthTo, anchor, resources]);
   useEffect(() => {
-    // Fast navigation changes the grid immediately, but only the final range is queried.
-    const navigationTimer = setTimeout(() => void load(), 250);
+    // Load immediately on initial mount; debounce rapid period navigation.
+    const delay = hasLoadedOnce.current ? 200 : 0;
+    hasLoadedOnce.current = true;
+    const navigationTimer = setTimeout(() => void load(), delay);
     const channel = supabase.channel('company_agenda').on('postgres_changes', { event: '*', schema: 'public', table: 'agenda_eventos' }, () => void load(true)).subscribe();
     return () => { version.current += 1; clearTimeout(navigationTimer); clearTimeout(prefetchTimer.current); void supabase.removeChannel(channel); };
   }, [load]);
@@ -347,6 +365,7 @@ export function CompanyAgenda() {
 
     {!searching && error ? <div role="alert" className="workspace-empty"><p>{t(error)}</p>{canConnectGoogle && error.includes('Vuelve a autorizar') && <button type="button" className="workspace-primary" onClick={() => setGoogleOpen(true)}>{locale.startsWith('en') ? 'Sync calendar' : 'Sincronizar calendario'}<img className="google-calendar-sync-icon" src="/google-calendar.png" alt="" width={24} height={24} /></button>}<button className="workspace-button" onClick={() => void load(true)}>{t('Reintentar')}</button></div> : null}
     {!searching && loading && <p className="company-sync-status" role="status" aria-live="polite">{locale.startsWith('en') ? 'Loading events…' : 'Cargando eventos…'}</p>}
+    {!searching && !loading && syncingGoogle && <p className="company-sync-status" role="status" aria-live="polite">{locale.startsWith('en') ? 'Syncing Google Calendar…' : 'Sincronizando Google Calendar…'}</p>}
     {searching ? <AgendaSearchResults colors={personalColors.colors} client={searchClient} key={user?.id || ''} query={agendaSearchQuery.trim()} today={today} locale={locale} hiddenCalendars={hiddenCalendars} revision={searchRevision} onOpen={event => setDialog({ event, day: event.occurrence_date || event.fecha })} onClear={() => setAgendaSearchQuery('')} onDate={day => { setAgendaSearchQuery(''); setAnchor(day); setView('day'); }} /> : (view === 'week' || view === 'day') ? (
       <div className={`company-calendar-scroll is-week-grid ${view === 'day' ? 'is-day-grid' : ''}`}>
         <WeekCalendarView

@@ -163,8 +163,14 @@ async function googleRequest<T>(body: Record<string, unknown>): Promise<T> {
   if (data?.error) throw new Error(String(data.error));
   return data as T;
 }
+let latestGoogleCalendars: AgendaGoogleCalendar[] | null = null;
+export function getCachedGoogleCalendars(): AgendaGoogleCalendar[] | null {
+  return latestGoogleCalendars;
+}
 export async function getGoogleCalendars(): Promise<AgendaGoogleCalendar[]> {
-  return (await googleRequest<{ calendars: AgendaGoogleCalendar[] }>({ action: 'calendars' })).calendars;
+  const calendars = (await googleRequest<{ calendars: AgendaGoogleCalendar[] }>({ action: 'calendars' })).calendars;
+  latestGoogleCalendars = calendars;
+  return calendars;
 }
 export async function getCompanyBirthdays(): Promise<CompanyBirthdayProfile[]> {
   const { data, error } = await supabase.from('profiles')
@@ -176,7 +182,8 @@ export async function getCompanyBirthdays(): Promise<CompanyBirthdayProfile[]> {
   return (data || []) as CompanyBirthdayProfile[];
 }
 export async function getCompanyEvents(from: string, to: string): Promise<CompanyEvent[]> {
-  const [local, remote] = await Promise.all([getLocalEvents(from, to), googleRequest<{ events: CompanyEvent[] }>({ action: 'list', from, to })]);
+  const [local, remote] = await Promise.all([getLocalEvents(from, to), googleRequest<{ events: CompanyEvent[]; calendars?: AgendaGoogleCalendar[] }>({ action: 'list', from, to })]);
+  if (Array.isArray(remote.calendars)) latestGoogleCalendars = remote.calendars;
   return [...local, ...remote.events].sort((a, b) => `${a.occurrence_date || a.fecha}/${a.hora || ''}/${a.id}`.localeCompare(`${b.occurrence_date || b.fecha}/${b.hora || ''}/${b.id}`));
 }
 export async function getLocalEvents(from: string, to: string): Promise<CompanyEvent[]> {

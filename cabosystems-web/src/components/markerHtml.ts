@@ -308,6 +308,23 @@ export function createHoverCardElement(
   const root = document.createElement('div');
   root.className = 'hover-card-inner';
 
+  // Cierre propio estilo Google Maps (la X nativa del InfoWindow se oculta en el CSS)
+  const closeButton = document.createElement('button');
+  closeButton.type = 'button';
+  closeButton.className = 'hover-card-close';
+  closeButton.setAttribute('aria-label', t('Cerrar'));
+  closeButton.title = t('Cerrar');
+  closeButton.appendChild(
+    createSvg(
+      14,
+      14,
+      '0 0 24 24',
+      { fill: 'none', stroke: 'currentColor', 'stroke-width': '2', 'stroke-linecap': 'round', 'stroke-linejoin': 'round' },
+      [{ tag: 'path', attrs: { d: 'M18 6 6 18M6 6l12 12' } }]
+    )
+  );
+  root.appendChild(closeButton);
+
   // Header
   const header = document.createElement('div');
   header.className = 'hover-card-header';

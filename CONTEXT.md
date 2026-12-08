@@ -548,3 +548,15 @@ Verificado: sin errores de `tsc` ni avisos de `lint` en el archivo (`tsc -b` sig
 - **Móvil — `components/chat/ChatAttachmentMenu.tsx` (estilo `pill`):** el borde de la píldora pasó de `1px rgba(52,62,72,0.15)` (gris) a **`1.5px #f78c26`**; el icono ya era naranja y el fondo sigue blanco.
 - **Tests:** móvil y web `tsc` sin errores nuevos (cambios solo de estilos).
 
+### Ficha del técnico en el mapa web: estilo Google Maps refinado (08 de diciembre de 2026)
+
+- **Petición:** la tarjeta del técnico en el mapa de la web (InfoWindow de Google Maps con `hover-card-inner`) debe verse "tipo Google, más refinado" — la X nativa de Google quedaba flotando fuera de la tarjeta.
+- **`components/markerHtml.ts` (`createHoverCardElement`):** se agregó una **X de cierre propia** dentro de la tarjeta (`hover-card-close`, botón `<button>` con `aria-label`/`title` = `t('Cerrar')` e icono SVG 14 px estilo Google Maps), insertada como primer hijo del `hover-card-inner`.
+- **`components/LiveMap.tsx` (`onMouseEnter` del marker):** ahora al abrir la tarjeta se le adjunta el listener de su X → `infoWindow.close()`; además, como la tarjeta vive en el panel del InfoWindow y **fuera** del contenido del marker, se añadieron `mouseenter`/`mouseleave` sobre la tarjeta para **cancelar/reprogramar el cierre de 180 ms** — antes, mover el mouse del marker a la tarjeta la cerraba al instante y era imposible leerla con calma.
+- **`components/Live360Map.css`:**
+  - **X nativa de Google oculta** con un selector más tolerante que el anterior (`.gm-style-iw:has(> .gm-style-iw-c .hover-card-inner) > *:not(.gm-style-iw-c) { display: none }`), porque Google cambió la estructura del DOM y el selector `.gm-style-iw-tc:has(+ ...)` ya no matcheaba (por eso la X se veía suelta arriba-derecha).
+  - Tarjeta refinada: sombra de Google (`0 1px 2px rgba(60,64,67,.25), 0 4px 12px rgba(0,0,0,.12)`), radio 14, borde `#e8eaed`, franja naranja superior de 3 px a **2 px**, min/max 264/344 px, `position: relative` para anclar la X, y **animación de entrada** `hover-card-in` (fade + 5 px, 160 ms).
+  - X propia: círculo 28×28, color `#5f6368`, hover `#f1f5f9`, focus naranja; `padding-right: 26 px` en el título para que el texto no pase por debajo.
+  - Tipografía y filas más limpias: título 14.5 px, subtítulo 11.5 px, filas 12.5 px con `gap` y valor alineado a la derecha, divisores `#eef1f5`, y el footer de "Última actualización" ahora es una pastilla `#f8fafc` redondeada en vez de una línea divisoria.
+- **Tests:** `npx tsc -b` sin errores en `LiveMap.tsx`/`markerHtml.ts` (solo los preexistentes de `ChatMessageItem.tsx`/`TaskAgenda.tsx`/`TaskCard.tsx`); ningún test toca `hover-card`/`Life360Map`.
+

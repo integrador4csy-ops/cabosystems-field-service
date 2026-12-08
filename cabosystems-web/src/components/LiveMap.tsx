@@ -322,8 +322,22 @@ export const LiveMap: React.FC<LiveMapProps> = ({
         const onMouseEnter = () => {
           if (closeTimer) window.clearTimeout(closeTimer);
           const current = markersRef.current.get(id);
-          infoWindow.setContent((current?.buildHoverCard ?? buildHoverCard)());
+          const card = (current?.buildHoverCard ?? buildHoverCard)();
+          infoWindow.setContent(card);
           infoWindow.open({ map, anchor: marker, shouldFocus: false });
+          // La tarjeta vive fuera del contenido del marker: si el mouse entra a ella,
+          // se cancela el cierre programado para poder leerla / usar su X.
+          card.addEventListener('mouseenter', () => {
+            if (closeTimer) window.clearTimeout(closeTimer);
+          });
+          card.addEventListener('mouseleave', () => {
+            closeTimer = window.setTimeout(() => infoWindow.close(), 180);
+          });
+          card.querySelector<HTMLButtonElement>('.hover-card-close')?.addEventListener('click', (event) => {
+            event.stopPropagation();
+            if (closeTimer) window.clearTimeout(closeTimer);
+            infoWindow.close();
+          });
         };
         const onMouseLeave = () => {
           closeTimer = window.setTimeout(() => infoWindow.close(), 180);

@@ -73,15 +73,33 @@ export function createCalendarService(options: Options) {
     } while (pageToken);
     return result;
   }
+  const tokenCache = new Map<string, { token: string; expiresAt: number }>();
+  const inFlightTokens = new Map<string, Promise<string>>();
   async function accessToken(connection: Connection): Promise<string> {
     ensureConfig();
     if (!connection.refresh_token_ciphertext) throw new CalendarError('Conecta primero una cuenta de Google.', 409);
-    const refresh = await unseal(connection.refresh_token_ciphertext, clientSecret, clientId, 'refresh-token');
-    const data = await googleJson('https://oauth2.googleapis.com/token', {
-      method: 'POST', body: new URLSearchParams({ client_id: clientId, client_secret: clientSecret, refresh_token: refresh, grant_type: 'refresh_token' }),
-    });
-    if (typeof data.access_token !== 'string' || data.token_type !== 'Bearer') throw new CalendarError('No se pudo renovar la autorización de Google.', 502);
-    return data.access_token;
+    const cacheKey = connection.refresh_token_ciphertext;
+    const cached = tokenCache.get(cacheKey);
+    if (cached && cached.expiresAt > now() + 60_000) return cached.token;
+    const pending = inFlightTokens.get(cacheKey);
+    if (pending) return pending;
+    const request = (async () => {
+      const refresh = await unseal(cacheKey, clientSecret, clientId, 'refresh-token');
+      const data = await googleJson('https://oauth2.googleapis.com/token', {
+        method: 'POST', body: new URLSearchParams({ client_id: clientId, client_secret: clientSecret, refresh_token: refresh, grant_type: 'refresh_token' }),
+      });
+      if (typeof data.access_token !== 'string' || data.token_type !== 'Bearer') throw new CalendarError('No se pudo renovar la autorización de Google.', 502);
+      const expiresIn = typeof data.expires_in === 'number' && Number.isFinite(data.expires_in) && data.expires_in > 60 ? data.expires_in : 3000;
+      if (tokenCache.size >= 100) {
+        const oldest = tokenCache.keys().next().value;
+        if (oldest !== undefined) tokenCache.delete(oldest);
+      }
+      tokenCache.set(cacheKey, { token: data.access_token, expiresAt: now() + expiresIn * 1000 });
+      return data.access_token;
+    })();
+    inFlightTokens.set(cacheKey, request);
+    try { return await request; }
+    finally { if (inFlightTokens.get(cacheKey) === request) inFlightTokens.delete(cacheKey); }
   }
   return {
     searchIndex: options.searchIndex,

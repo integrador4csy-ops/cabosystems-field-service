@@ -193,7 +193,7 @@ export function createEventService(service: Service, fetcher: typeof fetch = fet
     async list(actor: Actor, from: unknown, to: unknown) {
       if (!validDate(from) || !validDate(to) || to < from || Date.parse(to) - Date.parse(from) > 62 * 86400000) throw new CalendarError('Consulta un periodo válido de hasta 63 días.');
       const { connection, token } = await service.eventSession(actor);
-      if (!token) return { events: [], timeZone: COMPANY_ZONE };
+      if (!token) return { events: [], calendars: [], timeZone: COMPANY_ZONE };
       // Calendar colors are user-specific and can change after selection.
       const currentCalendars = new Map((await service.eventCalendars(actor.id, token)).map((calendar) => [calendar.id, calendar]));
       const result: ReturnType<typeof googleOccurrences> = [];
@@ -241,8 +241,12 @@ export function createEventService(service: Service, fetcher: typeof fetch = fet
       }
       await Promise.all(Array.from({ length: Math.min(4, connection.selected_calendars.length) }, worker));
       await service.verifyEventSession(actor, connection.revision);
+      const calendars = connection.selected_calendars.map(selected => {
+        const calendar = currentCalendars.get(selected.id)!;
+        return { id: calendar.id, name: calendar.name, timeZone: calendar.timeZone, backgroundColor: calendar.backgroundColor, editable: isWritable(calendar) };
+      });
       const unique = [...new Map(result.map((event) => [`${event.id}/${event.occurrence_date}`, event])).values()];
-      return { events: unique.sort((a, b) => `${a.occurrence_date}/${a.hora || ''}/${a.id}`.localeCompare(`${b.occurrence_date}/${b.hora || ''}/${b.id}`)), timeZone: COMPANY_ZONE };
+      return { events: unique.sort((a, b) => `${a.occurrence_date}/${a.hora || ''}/${a.id}`.localeCompare(`${b.occurrence_date}/${b.hora || ''}/${b.id}`)), calendars, timeZone: COMPANY_ZONE };
     },
     async save(actor: Actor, body: Record<string, unknown>) {
       if (!validEventInput(body.input)) throw new CalendarError('Revisa el título, las fechas, las horas y la repetición.');
