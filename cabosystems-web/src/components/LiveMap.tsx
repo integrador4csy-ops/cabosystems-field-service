@@ -37,26 +37,30 @@ interface LiveMapProps {
  * dentro de .gm-style-iw-tc) dejando visible solo la X propia de la tarjeta.
  */
 function hideNativeInfoWindowClose(card: HTMLElement): void {
-  const isOurs = (el: Element) => el === card || card.contains(el) || el.contains(card);
-  const hideIn = (scope: ParentNode | null) => {
-    if (!scope) return;
-    scope
-      .querySelectorAll<HTMLElement>('.gm-style-iw-tc, button, [role="button"], img, svg')
+  try {
+    const isOurs = (el: Element) => el === card || card.contains(el) || el.contains(card);
+    const hideIn = (scope: ParentNode | null) => {
+      if (!scope) return;
+      scope
+        .querySelectorAll<HTMLElement>('.gm-style-iw-tc, button, [role="button"], img, svg')
+        .forEach((el) => {
+          if (isOurs(el)) return;
+          el.style.setProperty('display', 'none', 'important');
+        });
+    };
+    const iw = card.closest('.gm-style-iw');
+    hideIn(iw);
+    // Por si Google saca la X del .gm-style-iw y la deja en el panel del overlay:
+    // aquí se busca solo lo que parezca cierre (nunca botones/controles del mapa).
+    iw?.parentElement
+      ?.querySelectorAll<HTMLElement>('.gm-style-iw-tc, [class*="close" i]')
       .forEach((el) => {
         if (isOurs(el)) return;
         el.style.setProperty('display', 'none', 'important');
       });
-  };
-  const iw = card.closest('.gm-style-iw');
-  hideIn(iw);
-  // Por si Google saca la X del .gm-style-iw y la deja en el panel del overlay:
-  // aquí se busca solo lo que parezca cierre (nunca botones/controles del mapa).
-  iw?.parentElement
-    ?.querySelectorAll<HTMLElement>('.gm-style-iw-tc, [class*="close" i]')
-    .forEach((el) => {
-      if (isOurs(el)) return;
-      el.style.setProperty('display', 'none', 'important');
-    });
+  } catch {
+    // Best-effort: si Google cambia el DOM, que no se rompa la tarjeta.
+  }
 }
 
 function calculateBearing(startLat: number, startLng: number, destLat: number, destLng: number): number {

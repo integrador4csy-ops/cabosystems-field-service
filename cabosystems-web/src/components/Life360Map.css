@@ -292,11 +292,11 @@
 .gm-style .gm-style-iw-d:has(.hover-card-inner) { overflow: visible !important; }
 .gm-style .gm-style-iw-tc:has(+ .gm-style-iw-c .hover-card-inner) { display: none !important; }
 /* Oculta la X nativa del InfoWindow cuando nuestra tarjeta está montada.
-   Google mueve este botón entre versiones (hijo directo del .gm-style-iw,
-   dentro de .gm-style-iw-c, o dentro de .gm-style-iw-tc), así que se cubren
-   las tres variantes; la X propia (.hover-card-close) queda visible. */
-.gm-style-iw:has(.hover-card-inner) > *:not(.gm-style-iw-c) { display: none !important; }
-.gm-style-iw:has(.hover-card-inner) .gm-style-iw-tc { display: none !important; }
+   Regla de oro: SOLO se ocultan hijos/elementos que NO contengan la tarjeta
+   (.hover-card-inner), para que por muy cambie que sea la estructura del DOM
+   de Google nunca se oculte el modal entero. */
+.gm-style-iw:has(.hover-card-inner) > *:not(:has(.hover-card-inner)) { display: none !important; }
+.gm-style-iw:has(.hover-card-inner) .gm-style-iw-tc:not(:has(.hover-card-inner)) { display: none !important; }
 .gm-style-iw:has(.hover-card-inner) button:not(.hover-card-close) { display: none !important; }
 .google-map-error { position: absolute; z-index: 1000; inset: 50% auto auto 50%; display: flex; width: min(330px, calc(100% - 32px)); align-items: center; flex-direction: column; transform: translate(-50%, -50%); border: 1px solid #e2e8f0; border-radius: 14px; padding: 22px; color: #64748b; background: rgb(255 255 255 / 94%); box-shadow: 0 8px 24px rgb(15 23 42 / 12%); text-align: center; }
 .google-map-error strong { margin-top: 9px; color: #343e48; font-size: 14px; }
