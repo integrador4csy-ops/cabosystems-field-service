@@ -31,6 +31,34 @@ interface LiveMapProps {
   onOpenHistory?: (workerId: string) => void;
 }
 
+/**
+ * Oculta la X nativa del InfoWindow de Google (su ubicación en el DOM cambia
+ * entre versiones: hijo directo del .gm-style-iw, dentro de .gm-style-iw-c o
+ * dentro de .gm-style-iw-tc) dejando visible solo la X propia de la tarjeta.
+ */
+function hideNativeInfoWindowClose(card: HTMLElement): void {
+  const isOurs = (el: Element) => el === card || card.contains(el) || el.contains(card);
+  const hideIn = (scope: ParentNode | null) => {
+    if (!scope) return;
+    scope
+      .querySelectorAll<HTMLElement>('.gm-style-iw-tc, button, [role="button"], img, svg')
+      .forEach((el) => {
+        if (isOurs(el)) return;
+        el.style.setProperty('display', 'none', 'important');
+      });
+  };
+  const iw = card.closest('.gm-style-iw');
+  hideIn(iw);
+  // Por si Google saca la X del .gm-style-iw y la deja en el panel del overlay:
+  // aquí se busca solo lo que parezca cierre (nunca botones/controles del mapa).
+  iw?.parentElement
+    ?.querySelectorAll<HTMLElement>('.gm-style-iw-tc, [class*="close" i]')
+    .forEach((el) => {
+      if (isOurs(el)) return;
+      el.style.setProperty('display', 'none', 'important');
+    });
+}
+
 function calculateBearing(startLat: number, startLng: number, destLat: number, destLng: number): number {
   const startLatRad = (startLat * Math.PI) / 180;
   const startLngRad = (startLng * Math.PI) / 180;
@@ -325,6 +353,10 @@ export const LiveMap: React.FC<LiveMapProps> = ({
           const card = (current?.buildHoverCard ?? buildHoverCard)();
           infoWindow.setContent(card);
           infoWindow.open({ map, anchor: marker, shouldFocus: false });
+          // La X nativa de Google a veces se inyecta al DOM de forma asíncrona:
+          // se oculta de inmediato y otra vez en el siguiente frame.
+          hideNativeInfoWindowClose(card);
+          window.requestAnimationFrame(() => hideNativeInfoWindowClose(card));
           // La tarjeta vive fuera del contenido del marker: si el mouse entra a ella,
           // se cancela el cierre programado para poder leerla / usar su X.
           card.addEventListener('mouseenter', () => {
